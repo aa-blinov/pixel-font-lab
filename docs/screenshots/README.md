@@ -1,6 +1,6 @@
 # Screenshots
 
-Screenshots of the deployed `bitmap-font-5x7` application can be placed in this directory for release notes, pull requests, and documentation.
+Screenshots of the deployed `pixel-font-lab` application can be placed in this directory for release notes, pull requests, and documentation.
 
 ## Recommended Captures
 

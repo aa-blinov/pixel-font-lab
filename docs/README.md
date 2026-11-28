@@ -1,6 +1,6 @@
 # Documentation
 
-This directory contains technical notes and visual references for `bitmap-font-5x7`, a client-side 5x7 bitmap font editor with named snapshot persistence and side-by-side `A vs B` glyph diffing.
+This directory contains technical notes and visual references for `pixel-font-lab`, a client-side bitmap and calligraphy font editor with named snapshot persistence and side-by-side `A vs B` glyph diffing.
 
 ## Contents
 

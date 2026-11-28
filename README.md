@@ -1,14 +1,14 @@
-# 5x7 Bitmap Font Editor (Snapshot Compare)
+# pixel-font-lab
 
-Paint custom 5x7 pixel glyphs for `A-Z`, save and switch between named versions, compare any two states side-by-side, and export a compact JSON bitmap map.
+Paint custom bitmap and calligraphic glyphs for `A-Z` (`5x7`, `8x12`, `12x16`, `16x16`), save and switch between named versions, compare any two states side-by-side, and export a compact JSON bitmap map.
 
-Live demo: https://aa-blinov.github.io/bitmap-font-5x7/
+Live demo: https://aa-blinov.github.io/pixel-font-lab/
 
 ## Install
 
 ```bash
-git clone https://github.com/aa-blinov/bitmap-font-5x7.git
-cd bitmap-font-5x7
+git clone https://github.com/aa-blinov/pixel-font-lab.git
+cd pixel-font-lab
 npm install
 ```
 

@@ -1,8 +1,8 @@
 ---
-name: bitmap-font-5x7
-description: Monospace 5x7 bitmap font editor and snapshot comparison workbench built with @monos/ui tokens.
-title: Bitmap Font 5x7 Design System
-package: bitmap-font-5x7
+name: pixel-font-lab
+description: Monospace bitmap & calligraphy font editor and snapshot comparison workbench built with @monos/ui tokens.
+title: Pixel Font Lab Design System
+package: pixel-font-lab
 design_system: "@monos/ui"
 ---
 
@@ -10,7 +10,7 @@ design_system: "@monos/ui"
 
 ## Aesthetic Direction
 
-`bitmap-font-5x7` uses the `@monos/ui` monospace workbench aesthetic: crisp 1px borders, tabular numbers, restrained surface contrast, and semantic diff colors (`success` for added pixels, `danger` for removed pixels, `warning` for modified glyphs).
+`pixel-font-lab` uses the `@monos/ui` monospace workbench aesthetic: crisp 1px borders, tabular numbers, restrained surface contrast, and semantic diff colors (`success` for added pixels, `danger` for removed pixels, `warning` for modified glyphs).
 
 ## Layout & Hierarchy
 

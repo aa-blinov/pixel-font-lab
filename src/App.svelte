@@ -44,8 +44,8 @@
     shiftGlyph
   } from './lib/font5x7.js';
 
-  const MODE_KEY = 'bitmap-font-5x7:mode';
-  const SNAPSHOTS_KEY = 'bitmap-font-5x7:snapshots';
+  const MODE_KEY = 'pixel-font-lab:mode';
+  const SNAPSHOTS_KEY = 'pixel-font-lab:snapshots';
 
   function loadInitialMode() {
     try {
@@ -318,7 +318,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bitmap-font-${gridCols}x${gridRows}-${jsonFormat}.json`;
+    a.download = `pixel-font-lab-${gridCols}x${gridRows}-${jsonFormat}.json`;
     a.click();
     URL.revokeObjectURL(url);
     toast({ title: 'JSON downloaded', duration: 1500 });
@@ -359,7 +359,7 @@
   <header class="border-b border-line bg-canvas px-3 py-2.5 sm:px-5">
     <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2.5">
-        <span class="text-sm font-semibold text-ink sm:text-base">bitmap-font-5x7</span>
+        <span class="text-sm font-semibold text-ink sm:text-base">pixel-font-lab</span>
         <span class="hidden text-xs text-ink-faint md:inline">│ A–Z Bitmap &amp; Calligraphy Editor</span>
       </div>
 

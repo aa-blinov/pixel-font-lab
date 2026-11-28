@@ -19,7 +19,7 @@ A focused, zero-backend creative utility for 5x7 bitmap typography that makes it
 
 ## Operating Context
 
-Runs completely client-side in desktop and mobile browsers, persisting named snapshots in `localStorage` under `bitmap-font-5x7:snapshots`.
+Runs completely client-side in desktop and mobile browsers, persisting named snapshots in `localStorage` under `pixel-font-lab:snapshots`.
 
 ## Capabilities and Constraints
 

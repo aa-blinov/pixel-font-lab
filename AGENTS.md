@@ -2,7 +2,7 @@
 
 ## Project
 
-`bitmap-font-5x7` is a browser-based 5x7 bitmap font editor with named snapshot persistence and side-by-side `A vs B` glyph diffing for `A-Z`.
+`pixel-font-lab` is a browser-based bitmap and calligraphy font editor (`5x7`, `8x12`, `12x16`, `16x16`) with named snapshot persistence and side-by-side `A vs B` glyph diffing for `A-Z`.
 
 ## Architecture
 
