@@ -54,7 +54,12 @@
       const parsed = JSON.parse(raw);
       const preset = GRID_PRESETS.find((g) => g.cols === parsed?.cols && g.rows === parsed?.rows);
       if (!preset || !parsed.font || typeof parsed.font !== 'object') return null;
-      return { cols: preset.cols, rows: preset.rows, font: cloneFont(parsed.font, preset.rows) };
+      const others = {};
+      for (const g of GRID_PRESETS) {
+        const key = `${g.cols}x${g.rows}`;
+        if (parsed.others?.[key] && typeof parsed.others[key] === 'object') others[key] = cloneFont(parsed.others[key], g.rows);
+      }
+      return { cols: preset.cols, rows: preset.rows, font: cloneFont(parsed.font, preset.rows), others };
     } catch {
       return null;
     }
@@ -104,7 +109,8 @@
   let gridRows = initialDraft?.rows || snapshots[1]?.rows || ROWS;
   let workingFont = initialDraft?.font || cloneFont(snapshots[1]?.font || CLASSIC_FONT, gridRows);
   // Per-resolution copies so switching grids and back never resamples the original artwork
-  let fontsByGrid = {};
+  let fontsByGrid = initialDraft?.others || {};
+  let storageWarned = false;
   let draftSaveTimer = null;
 
   // Keyboard focus position inside the pixel editor (roving tabindex)
@@ -114,6 +120,10 @@
   let zoomed = false;
   let showKeys = false;
   let cLayout = 'rows';
+  const spacingOptions = [
+    { value: 'mono', label: 'Monospace' },
+    { value: 'proportional', label: 'Proportional' }
+  ];
 
   const cLayoutOptions = [
     { value: 'rows', label: 'Rows' },
@@ -126,11 +136,15 @@
     ['Arrow keys', 'Move focus inside the pixel grid'],
     ['Enter / Space', 'Toggle the focused pixel'],
     ['Shift + arrows', 'Move the whole glyph'],
-    ['Delete', 'Clear the glyph'],
+    ['Delete / Backspace', 'Clear the glyph (when the grid has focus)'],
     ['Cmd/Ctrl + Z', 'Undo'],
     ['Cmd/Ctrl + Shift + Z', 'Redo'],
     ['Esc', 'Close this panel']
   ];
+
+  function glyphIsEmpty(rows) {
+    return !rows || rows.every((r) => !r);
+  }
 
   function glyphName(ch) {
     return ch === ' ' ? 'space' : ch;
@@ -147,7 +161,8 @@
   // Drawing tools & UX state
   let activeBrush = '1px';
   let showOnionSkin = true;
-  let proportionalPreview = true;
+  let spacing = 'proportional';
+  $: proportionalPreview = spacing === 'proportional';
   let clipboardGlyph = null;
   let undoStack = [];
   let redoStack = [];
@@ -169,7 +184,8 @@
   $: activePresetId = GRID_PRESETS.find((p) => p.cols === gridCols && p.rows === gridRows)?.id || '5x7';
   $: activeCharset = CHARSET_GROUPS.find((g) => g.id === activeCharsetId) || CHARSET_GROUPS[0];
   $: activeRows = workingFont[activeChar] || emptyGlyph(gridRows);
-  $: scheduleDraftSave(workingFont, gridCols, gridRows);
+  $: scheduleDraftSave(workingFont, gridCols, gridRows, fontsByGrid);
+  $: savedGridKeys = new Set([...Object.keys(fontsByGrid), `${gridCols}x${gridRows}`]);
   $: canZoom = gridCols > 8;
   $: if (!canZoom) zoomed = false;
   $: if (focusX >= gridCols) focusX = gridCols - 1;
@@ -208,12 +224,17 @@
   // Pass every dependency explicitly so Svelte recomputes the compare as you paint
   $: snapA = resolveSnapshot(compareAId, snapshots, workingFont, gridCols, gridRows);
   $: snapB = resolveSnapshot(compareBId, snapshots, workingFont, gridCols, gridRows);
-  $: sameCompareDims = snapA.cols === snapB.cols && snapA.rows === snapB.rows;
-  $: changedLetters = sameCompareDims ? getChangedLetters(snapA.font, snapB.font, snapA.rows) : [];
-  $: activeDiff = sameCompareDims
-    ? diffGlyphs(snapA.font[activeChar] || [], snapB.font[activeChar] || [], snapA.cols, snapA.rows)
-    : { grid: [], added: 0, removed: 0, changed: 0 };
-  $: onionRows = showOnionSkin && snapA.cols === gridCols && snapA.rows === gridRows ? snapA.font[activeChar] || [] : null;
+  // A is rescaled to B's size (and to the editor's size for onion skin), so compare works across grids
+  $: snapAcmp = scaleSnapshot(snapA, snapB.cols, snapB.rows);
+  $: changedLetters = getChangedLetters(snapAcmp.font, snapB.font, snapB.rows);
+  $: activeDiff = diffGlyphs(snapAcmp.font[activeChar] || [], snapB.font[activeChar] || [], snapB.cols, snapB.rows);
+  $: onionSnap = scaleSnapshot(snapA, gridCols, gridRows);
+  $: onionRows = showOnionSkin ? onionSnap.font[activeChar] || [] : null;
+
+  function scaleSnapshot(snap, cols, rows) {
+    if (snap.cols === cols && snap.rows === rows) return snap;
+    return { ...snap, cols, rows, rescaled: true, font: resizeFont(snap.font, snap.cols, snap.rows, cols, rows) };
+  }
 
   function cellSizeClass(cols, rows) {
     if (cols <= 5 && rows <= 7) return 'h-9 w-9 sm:h-10 sm:w-10';
@@ -228,8 +249,20 @@
     return 'h-2 w-2';
   }
 
-  function pushHistory(prevFont = workingFont, prevCols = gridCols, prevRows = gridRows) {
-    undoStack = [...undoStack.slice(-49), { font: cloneFont(prevFont, prevRows), cols: prevCols, rows: prevRows }];
+  // History entries capture the per-grid copies too, so undo can bring back anything a load or switch replaced
+  function historyEntry() {
+    return { font: cloneFont(workingFont, gridRows), cols: gridCols, rows: gridRows, others: fontsByGrid };
+  }
+
+  function restoreEntry(entry) {
+    gridCols = entry.cols;
+    gridRows = entry.rows;
+    workingFont = cloneFont(entry.font, entry.rows);
+    fontsByGrid = entry.others || {};
+  }
+
+  function pushHistory() {
+    undoStack = [...undoStack.slice(-49), historyEntry()];
     redoStack = [];
   }
 
@@ -237,20 +270,27 @@
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     undoStack = undoStack.slice(0, -1);
-    redoStack = [...redoStack, { font: cloneFont(workingFont, gridRows), cols: gridCols, rows: gridRows }];
-    gridCols = prev.cols;
-    gridRows = prev.rows;
-    workingFont = cloneFont(prev.font, prev.rows);
+    redoStack = [...redoStack, historyEntry()];
+    restoreEntry(prev);
   }
 
   function redo() {
     if (redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
     redoStack = redoStack.slice(0, -1);
-    undoStack = [...undoStack, { font: cloneFont(workingFont, gridRows), cols: gridCols, rows: gridRows }];
-    gridCols = next.cols;
-    gridRows = next.rows;
-    workingFont = cloneFont(next.font, next.rows);
+    undoStack = [...undoStack, historyEntry()];
+    restoreEntry(next);
+  }
+
+  function warnStorage() {
+    if (storageWarned) return;
+    storageWarned = true;
+    toast({
+      title: 'Browser storage is full or blocked',
+      description: 'Changes are not being saved. Export your font or free space.',
+      tone: 'danger',
+      duration: 0
+    });
   }
 
   function gridKey(cols, rows) {
@@ -274,14 +314,15 @@
     gridRows = preset.rows;
   }
 
-  function scheduleDraftSave(font, cols, rows) {
+  function scheduleDraftSave(font, cols, rows, others) {
     if (typeof window === 'undefined') return;
     clearTimeout(draftSaveTimer);
     draftSaveTimer = setTimeout(() => {
       try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({ cols, rows, font }));
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ cols, rows, font, others }));
+        storageWarned = false;
       } catch {
-        // Ignore storage errors
+        warnStorage();
       }
     }, 300);
   }
@@ -304,7 +345,7 @@
     try {
       localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(next));
     } catch {
-      // Ignore storage errors
+      warnStorage();
     }
   }
 
@@ -428,7 +469,7 @@
     gridRows = snap.rows || ROWS;
     workingFont = cloneFont(snap.font, gridRows);
     fontsByGrid = {};
-    toast({ title: `Loaded "${snap.name}" (${gridCols}×${gridRows})`, duration: 1600 });
+    toast({ title: `Loaded "${snap.name}" (${gridCols}×${gridRows})`, description: 'Undo brings back your previous draft and grid versions.', duration: 2400 });
   }
 
   function deleteSnapshot(id) {
@@ -497,7 +538,8 @@
       return;
     }
 
-    if (event.key === 'Delete' || event.key === 'Backspace') {
+    const inGrid = event.target === document.body || !!event.target?.closest?.('[data-px]');
+    if ((event.key === 'Delete' || event.key === 'Backspace') && inGrid) {
       event.preventDefault();
       updateActiveRows(emptyGlyph(gridRows));
       return;
@@ -619,7 +661,12 @@
                 ? 'border-ink bg-canvas text-ink'
                 : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
             >
-              <div class="text-[11px] font-semibold">{preset.label}</div>
+              <div class="flex items-center justify-center gap-1 text-[11px] font-semibold">
+                {preset.label}
+                {#if savedGridKeys.has(`${preset.cols}x${preset.rows}`) && activePresetId !== preset.id}
+                  <span class="h-1.5 w-1.5 rounded-full bg-ink-soft" title="You have a version at this size"></span>
+                {/if}
+              </div>
               <div class="text-[11px] text-ink-faint">{preset.tag}</div>
             </button>
           {/each}
@@ -749,14 +796,29 @@
             <button
               type="button"
               on:click={() => (activeChar = ch)}
-              aria-label={ch === ' ' ? 'space' : undefined}
-              class="relative rounded-ui border py-1.5 text-center text-xs font-semibold transition-colors duration-fast {activeChar === ch
+              aria-label={glyphName(ch)}
+              aria-pressed={activeChar === ch}
+              title={glyphName(ch)}
+              class="relative flex h-9 items-center justify-center rounded-ui border text-xs font-semibold transition-colors duration-fast {activeChar === ch
                 ? 'border-ink bg-canvas text-ink'
                 : isDiff
                   ? 'border-warning text-warning-text hover:bg-canvas'
                   : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
             >
-              {ch === ' ' ? '␣' : ch}
+              {#if glyphIsEmpty(workingFont[ch])}
+                <span class="text-ink-faint" aria-hidden="true">{ch === ' ' ? '␣' : ch}</span>
+              {:else}
+                {@const thumbPx = gridRows <= 7 ? 2.5 : gridRows <= 12 ? 1.5 : 1.25}
+                <svg width={gridCols * thumbPx} height={gridRows * thumbPx} viewBox="0 0 {gridCols} {gridRows}" aria-hidden="true">
+                  {#each Array(gridRows) as _, y}
+                    {#each Array(gridCols) as __, x}
+                      {#if getPixel(workingFont[ch], x, y, gridCols)}
+                        <rect {x} {y} width="1" height="1" class="fill-current" />
+                      {/if}
+                    {/each}
+                  {/each}
+                </svg>
+              {/if}
             </button>
           {/each}
         </div>
@@ -777,14 +839,14 @@
           </div>
           <button
             type="button"
-            on:click={() => (proportionalPreview = !proportionalPreview)}
+            on:click={() => (spacing = proportionalPreview ? 'mono' : 'proportional')}
             class="mb-0.5 rounded-ui border px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-fast {proportionalPreview
               ? 'border-ink bg-canvas text-ink'
               : 'border-line text-ink-faint hover:text-ink'}"
-            title="Toggle proportional advance width vs fixed monospace"
+            title="Proportional advance widths (also used by BDF and SVG export)"
             aria-pressed={proportionalPreview}
           >
-            {proportionalPreview ? 'Proportional' : 'Monospace'}
+            Proportional
           </button>
         </div>
         <div class="mt-3 space-y-3 rounded-ui bg-canvas p-3">
@@ -819,10 +881,8 @@
             <GitCompare class="h-4 w-4 text-ink-soft" />
             <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Snapshot Compare (A vs B)</h2>
           </div>
-          <Badge tone={!sameCompareDims ? 'neutral' : changedLetters.length > 0 ? 'warning' : 'success'}>
-            {!sameCompareDims
-              ? `${snapA.cols}×${snapA.rows} vs ${snapB.cols}×${snapB.rows}`
-              : changedLetters.length === 0
+          <Badge tone={changedLetters.length > 0 ? 'warning' : 'success'}>
+            {changedLetters.length === 0
                 ? 'Identical'
                 : `${changedLetters.length} glyphs differ`}
           </Badge>
@@ -883,23 +943,20 @@
           <div class="border-b border-line p-3 md:border-b-0 md:border-r">
             <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-ink-faint">
               <span>Diff '{glyphName(activeChar)}'</span>
-              {#if sameCompareDims}
-                <span>
-                  <span class="text-success-text">+{activeDiff.added}</span>
-                  /
-                  <span class="text-danger-text">-{activeDiff.removed}</span>
-                </span>
-              {/if}
+              <span>
+                <span class="text-success-text">+{activeDiff.added}</span>
+                /
+                <span class="text-danger-text">-{activeDiff.removed}</span>
+              </span>
             </div>
-            {#if sameCompareDims}
               <div
                 class="grid w-fit gap-0.5"
-                style="grid-template-columns: repeat({snapA.cols}, minmax(0, 1fr));"
+                style="grid-template-columns: repeat({snapB.cols}, minmax(0, 1fr));"
               >
                 {#each activeDiff.grid as row}
                   {#each row as cell}
                     <div
-                      class="rounded-[1px] {diffCellSizeClass(snapA.cols)} {cell === 'same'
+                      class="rounded-[1px] {diffCellSizeClass(snapB.cols)} {cell === 'same'
                         ? 'bg-ink'
                         : cell === 'added'
                           ? 'bg-success'
@@ -910,18 +967,13 @@
                   {/each}
                 {/each}
               </div>
-            {:else}
-              <p class="max-w-[140px] text-[11px] leading-snug text-ink-faint">
-                Different grid sizes ({snapA.cols}×{snapA.rows} vs {snapB.cols}×{snapB.rows}). Compare visually on the right.
-              </p>
-            {/if}
           </div>
 
           <div class="min-w-0 p-3">
 
             <div class="space-y-2">
               <div>
-                <div class="mb-1 text-[11px] uppercase tracking-wider text-ink-faint">A: {snapA.name} ({snapA.cols}×{snapA.rows})</div>
+                <div class="mb-1 text-[11px] uppercase tracking-wider text-ink-faint">A: {snapA.name} ({snapA.cols}×{snapA.rows}){snapAcmp.rescaled ? ` · diff rescaled to ${snapB.cols}×${snapB.rows}` : ''}</div>
                 <GlyphPreview
                   text={previewText}
                   font={snapA.font}
@@ -971,6 +1023,14 @@
         <div class="mb-2.5">
           <SegmentedControl options={formatOptions} bind:value={exportFormat} label="Export format" size="sm" full />
         </div>
+        {#if exportFormat === 'bdf' || exportFormat === 'svg'}
+          <div class="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span class="text-[11px] uppercase tracking-wider text-ink-faint">Spacing</span>
+            <div class="w-full sm:w-64">
+              <SegmentedControl options={spacingOptions} bind:value={spacing} label="Glyph spacing" size="sm" full />
+            </div>
+          </div>
+        {/if}
         {#if exportFormat === 'c'}
           <div class="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span class="text-[11px] uppercase tracking-wider text-ink-faint">Byte layout</span>

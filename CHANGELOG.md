@@ -20,6 +20,10 @@ All notable changes to this project will be documented in this file.
 - C header export: Unicode code point, Windows-1251 and advance-width tables, `pixel_font_lab_index()` / `pixel_font_lab_index_cp1251()` lookups, and an `SSD1306 cols` byte layout (page-major column bytes, bit 0 = top row).
 - Space glyph (`U+0020`), shown as `␣` in the picker; the font now has 143 glyphs.
 
+- Glyph picker cells show your own bitmaps (empty glyphs show a faint letter), so unfinished glyphs are visible at a glance.
+- Explicit `Spacing` (Monospace / Proportional) control for BDF and SVG export, synced with the Specimen toggle.
+- Dot on grid presets that already hold a version of your font.
+
 ### Changed
 
 - Undo/redo and glyph tools moved under the grid (thumb reach on phones) with word labels: `Copy`, `Paste`, `Flip`, `Invert`, `Clear`, `Reset`.
@@ -29,7 +33,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- Comparing different grid sizes no longer marks every glyph as changed.
+- Per-grid copies persist with the draft and live in undo history: reloading or loading a snapshot no longer loses other grid versions.
+- Compare and onion skin work on every grid: Base A is rescaled to the size it is compared at.
+- `Delete` / `Backspace` clear the glyph only when the pixel grid has focus.
+- Storage failures (full or blocked `localStorage`) show a persistent warning instead of failing silently.
 - Snapshot Compare against `Working Draft (live)` now updates while you paint (diff, badge, preview, changed-glyph markers).
 - Switching grid size no longer resamples your artwork: each resolution keeps its own copy, so `5x7 → 16x16 → 5x7` returns the original.
 - Word previews wrap only between words, never mid-word.
