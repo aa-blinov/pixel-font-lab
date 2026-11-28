@@ -1,4 +1,16 @@
 export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+export const LOWERCASE = 'abcdefghijklmnopqrstuvwxyz'.split('');
+export const DIGITS = '0123456789'.split('');
+export const SYMBOLS = ['.', ',', '!', '?', ':', ';', '-', '+', '/', "'", '"', '(', ')', '_'];
+export const ALL_CHARS = [...LETTERS, ...LOWERCASE, ...DIGITS, ...SYMBOLS];
+
+export const CHARSET_GROUPS = [
+  { id: 'upper', label: 'A–Z', chars: LETTERS },
+  { id: 'lower', label: 'a–z', chars: LOWERCASE },
+  { id: 'digits', label: '0–9', chars: DIGITS },
+  { id: 'symbols', label: 'Sym', chars: SYMBOLS }
+];
+
 export const COLS = 5;
 export const ROWS = 7;
 
@@ -44,7 +56,57 @@ export const CLASSIC_FONT = {
   W: [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
   X: [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
   Y: [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
-  Z: [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111]
+  Z: [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
+  a: [0b00000, 0b00000, 0b01110, 0b00001, 0b01111, 0b10001, 0b01111],
+  b: [0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b11110],
+  c: [0b00000, 0b00000, 0b01110, 0b10001, 0b10000, 0b10001, 0b01110],
+  d: [0b00001, 0b00001, 0b01111, 0b10001, 0b10001, 0b10001, 0b01111],
+  e: [0b00000, 0b00000, 0b01110, 0b10001, 0b11111, 0b10000, 0b01110],
+  f: [0b00110, 0b01001, 0b01000, 0b11100, 0b01000, 0b01000, 0b01000],
+  g: [0b00000, 0b01111, 0b10001, 0b01111, 0b00001, 0b10001, 0b01110],
+  h: [0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b10001],
+  i: [0b00100, 0b00000, 0b01100, 0b00100, 0b00100, 0b00100, 0b01110],
+  j: [0b00010, 0b00000, 0b00110, 0b00010, 0b00010, 0b10010, 0b01100],
+  k: [0b10000, 0b10000, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010],
+  l: [0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+  m: [0b00000, 0b00000, 0b11010, 0b10101, 0b10101, 0b10101, 0b10001],
+  n: [0b00000, 0b00000, 0b11110, 0b10001, 0b10001, 0b10001, 0b10001],
+  o: [0b00000, 0b00000, 0b01110, 0b10001, 0b10001, 0b10001, 0b01110],
+  p: [0b00000, 0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000],
+  q: [0b00000, 0b01111, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001],
+  r: [0b00000, 0b00000, 0b10110, 0b11001, 0b10000, 0b10000, 0b10000],
+  s: [0b00000, 0b00000, 0b01111, 0b10000, 0b01110, 0b00001, 0b11110],
+  t: [0b01000, 0b01000, 0b11100, 0b01000, 0b01000, 0b01001, 0b00110],
+  u: [0b00000, 0b00000, 0b10001, 0b10001, 0b10001, 0b10011, 0b01101],
+  v: [0b00000, 0b00000, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
+  w: [0b00000, 0b00000, 0b10001, 0b10101, 0b10101, 0b10101, 0b01010],
+  x: [0b00000, 0b00000, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001],
+  y: [0b00000, 0b10001, 0b10001, 0b01111, 0b00001, 0b10001, 0b01110],
+  z: [0b00000, 0b00000, 0b11111, 0b00010, 0b00100, 0b01000, 0b11111],
+  '0': [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+  '1': [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+  '2': [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
+  '3': [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+  '4': [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+  '5': [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+  '6': [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+  '7': [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+  '8': [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+  '9': [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+  '.': [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100],
+  ',': [0b00000, 0b00000, 0b00000, 0b00000, 0b00110, 0b00110, 0b01100],
+  '!': [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100],
+  '?': [0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100],
+  ':': [0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b01100, 0b00000],
+  ';': [0b00000, 0b00110, 0b00110, 0b00000, 0b00110, 0b00110, 0b01100],
+  '-': [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
+  '+': [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
+  '/': [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
+  "'": [0b00100, 0b00100, 0b01000, 0b00000, 0b00000, 0b00000, 0b00000],
+  '"': [0b01010, 0b01010, 0b01010, 0b00000, 0b00000, 0b00000, 0b00000],
+  '(': [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010],
+  ')': [0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000],
+  _: [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111]
 };
 
 export function emptyGlyph(totalRows = ROWS) {
@@ -53,9 +115,15 @@ export function emptyGlyph(totalRows = ROWS) {
 
 export function cloneFont(font, totalRows = ROWS) {
   const out = {};
-  for (const ch of LETTERS) {
+  for (const ch of ALL_CHARS) {
     const src = font?.[ch];
-    out[ch] = Array.isArray(src) ? [...src] : emptyGlyph(totalRows);
+    if (Array.isArray(src)) {
+      out[ch] = [...src];
+    } else if (totalRows === ROWS && CLASSIC_FONT[ch]) {
+      out[ch] = [...CLASSIC_FONT[ch]];
+    } else {
+      out[ch] = emptyGlyph(totalRows);
+    }
   }
   return out;
 }
@@ -148,10 +216,28 @@ export function resizeGlyph(rows, fromCols, fromRows, toCols, toRows) {
 
 export function resizeFont(font, fromCols, fromRows, toCols, toRows) {
   const out = {};
-  for (const ch of LETTERS) {
-    out[ch] = resizeGlyph(font?.[ch] || emptyGlyph(fromRows), fromCols, fromRows, toCols, toRows);
+  for (const ch of ALL_CHARS) {
+    const src = font?.[ch] || (fromRows === ROWS && CLASSIC_FONT[ch] ? CLASSIC_FONT[ch] : emptyGlyph(fromRows));
+    out[ch] = resizeGlyph(src, fromCols, fromRows, toCols, toRows);
   }
   return out;
+}
+
+export function computeGlyphBounds(rows, cols = COLS) {
+  let minX = cols;
+  let maxX = -1;
+  for (let y = 0; y < (rows?.length || 0); y += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      if (getPixel(rows, x, y, cols)) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+  if (maxX < minX) {
+    return { empty: true, minX: 0, maxX: 0, advanceWidth: Math.max(2, Math.ceil(cols * 0.45)) };
+  }
+  return { empty: false, minX, maxX, advanceWidth: Math.min(cols + 1, maxX + 2) };
 }
 
 export function diffGlyphs(rowsA, rowsB, cols = COLS, totalRows = ROWS) {
@@ -179,9 +265,9 @@ export function diffGlyphs(rowsA, rowsB, cols = COLS, totalRows = ROWS) {
   return { grid, added, removed, changed: added + removed };
 }
 
-export function getChangedLetters(fontA, fontB, totalRows = ROWS) {
+export function getChangedLetters(fontA, fontB, totalRows = ROWS, chars = ALL_CHARS) {
   const changed = [];
-  for (const ch of LETTERS) {
+  for (const ch of chars) {
     const a = fontA?.[ch] || [];
     const b = fontB?.[ch] || [];
     const maxRows = Math.max(totalRows, a.length, b.length);
@@ -197,10 +283,10 @@ export function getChangedLetters(fontA, fontB, totalRows = ROWS) {
   return changed;
 }
 
-export function exportCompactJson(font, format = 'hex', cols = COLS, totalRows = ROWS) {
+export function exportCompactJson(font, format = 'hex', cols = COLS, totalRows = ROWS, chars = ALL_CHARS) {
   const hexDigits = Math.max(2, Math.ceil(cols / 4));
   const out = {};
-  for (const ch of LETTERS) {
+  for (const ch of chars) {
     const rows = font[ch] || emptyGlyph(totalRows);
     if (format === 'int') {
       out[ch] = rows;
@@ -211,4 +297,101 @@ export function exportCompactJson(font, format = 'hex', cols = COLS, totalRows =
     }
   }
   return JSON.stringify(out, null, 2);
+}
+
+export function exportCHeader(font, cols = COLS, totalRows = ROWS, symbolPrefix = 'PIXEL_FONT_LAB') {
+  const cType = cols <= 8 ? 'uint8_t' : 'uint16_t';
+  const hexDigits = Math.max(2, Math.ceil(cols / 4));
+  const guard = `${symbolPrefix}_${cols}X${totalRows}_H`;
+  const lines = [
+    `#ifndef ${guard}`,
+    `#define ${guard}`,
+    '',
+    '#include <stdint.h>',
+    '',
+    `#define ${symbolPrefix}_COLS ${cols}`,
+    `#define ${symbolPrefix}_ROWS ${totalRows}`,
+    `#define ${symbolPrefix}_COUNT ${ALL_CHARS.length}`,
+    '',
+    `static const ${cType} ${symbolPrefix}_GLYPHS[${ALL_CHARS.length}][${totalRows}] = {`
+  ];
+
+  for (const ch of ALL_CHARS) {
+    const rows = font[ch] || emptyGlyph(totalRows);
+    const hexList = rows.map((r) => '0x' + r.toString(16).padStart(hexDigits, '0')).join(', ');
+    const safeComment = ch === '\\' ? 'backslash' : ch;
+    lines.push(`  { ${hexList} }, // '${safeComment}' (ASCII ${ch.charCodeAt(0)})`);
+  }
+
+  lines.push('};', '', `#endif // ${guard}`);
+  return lines.join('\n');
+}
+
+export function exportBdf(font, cols = COLS, totalRows = ROWS, fontName = 'PixelFontLab', proportional = false) {
+  const lines = [
+    'STARTFONT 2.1',
+    `FONT -PixelFontLab-${fontName}-Medium-R-Normal--${totalRows}-${totalRows * 10}-75-75-C-${cols * 10}-ISO10646-1`,
+    `SIZE ${totalRows} 75 75`,
+    `FONTBOUNDINGBOX ${cols} ${totalRows} 0 0`,
+    'STARTPROPERTIES 2',
+    `FONT_ASCENT ${totalRows}`,
+    'FONT_DESCENT 0',
+    'ENDPROPERTIES',
+    `CHARS ${ALL_CHARS.length}`
+  ];
+
+  const byteAlignedDigits = Math.ceil(cols / 8) * 2;
+  const shiftRightToByte = Math.ceil(cols / 8) * 8 - cols;
+
+  for (const ch of ALL_CHARS) {
+    const rows = font[ch] || emptyGlyph(totalRows);
+    const code = ch.charCodeAt(0);
+    const adv = proportional ? computeGlyphBounds(rows, cols).advanceWidth : cols;
+    lines.push(`STARTCHAR U+${code.toString(16).toUpperCase().padStart(4, '0')}`);
+    lines.push(`ENCODING ${code}`);
+    lines.push(`SWIDTH ${Math.round((adv / totalRows) * 1000)} 0`);
+    lines.push(`DWIDTH ${adv} 0`);
+    lines.push(`BBX ${cols} ${totalRows} 0 0`);
+    lines.push('BITMAP');
+    for (let y = 0; y < totalRows; y += 1) {
+      const shifted = (rows[y] || 0) << shiftRightToByte;
+      lines.push(shifted.toString(16).toUpperCase().padStart(byteAlignedDigits, '0'));
+    }
+    lines.push('ENDCHAR');
+  }
+
+  lines.push('ENDFONT');
+  return lines.join('\n');
+}
+
+export function exportSvgSheet(font, cols = COLS, totalRows = ROWS, proportional = false) {
+  const perRow = 13;
+  const cellW = cols + 3;
+  const cellH = totalRows + 3;
+  const totalGridRows = Math.ceil(ALL_CHARS.length / perRow);
+  const svgW = perRow * cellW + 2;
+  const svgH = totalGridRows * cellH + 2;
+
+  const groups = ALL_CHARS.map((ch, idx) => {
+    const gx = (idx % perRow) * cellW + 2;
+    const gy = Math.floor(idx / perRow) * cellH + 2;
+    const rows = font[ch] || emptyGlyph(totalRows);
+    const adv = proportional ? computeGlyphBounds(rows, cols).advanceWidth : cols;
+    let d = '';
+    for (let y = 0; y < totalRows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        if (getPixel(rows, x, y, cols)) {
+          d += `M${gx + x},${gy + y}h1v1h-1z`;
+        }
+      }
+    }
+    const safeChar = ch.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    return `  <g id="char-${ch.charCodeAt(0)}" data-char="${safeChar}" data-advance="${adv}">\n    <path d="${d || 'M0,0'}" />\n  </g>`;
+  });
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" fill="currentColor">`,
+    ...groups,
+    '</svg>'
+  ].join('\n');
 }

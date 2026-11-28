@@ -24,17 +24,21 @@
   } from 'lucide-svelte';
   import GlyphPreview from './lib/GlyphPreview.svelte';
   import {
+    ALL_CHARS,
     BRUSH_PRESETS,
+    CHARSET_GROUPS,
     CLASSIC_FONT,
     COLS,
     GRID_PRESETS,
-    LETTERS,
     ROWS,
     cloneFont,
     createCalligraphicPreset,
     diffGlyphs,
     emptyGlyph,
+    exportBdf,
+    exportCHeader,
     exportCompactJson,
+    exportSvgSheet,
     flipGlyphH,
     getChangedLetters,
     getPixel,
@@ -66,7 +70,8 @@
           return parsed.map((s) => ({
             ...s,
             cols: s.cols || COLS,
-            rows: s.rows || ROWS
+            rows: s.rows || ROWS,
+            font: cloneFont(s.font, s.rows || ROWS)
           }));
         }
       }
@@ -88,9 +93,10 @@
   let gridCols = snapshots[1]?.cols || COLS;
   let gridRows = snapshots[1]?.rows || ROWS;
   let workingFont = cloneFont(snapshots[1]?.font || CLASSIC_FONT, gridRows);
+  let activeCharsetId = 'upper';
   let activeChar = 'A';
-  let previewText = 'CALLIGRAPHY';
-  let jsonFormat = 'hex';
+  let previewText = 'Calligraphy 01!';
+  let exportFormat = 'hex';
   let newSnapshotName = '';
   let compareAId = snapshots[0]?.id || 'classic';
   let compareBId = '__working__';
@@ -99,6 +105,7 @@
   // Drawing tools & UX state
   let activeBrush = '1px';
   let showOnionSkin = true;
+  let proportionalPreview = true;
   let clipboardGlyph = null;
   let undoStack = [];
   let redoStack = [];
@@ -111,12 +118,24 @@
   const formatOptions = [
     { value: 'hex', label: 'Hex' },
     { value: 'int', label: 'Int' },
-    { value: 'bin', label: 'Bin' }
+    { value: 'bin', label: 'Bin' },
+    { value: 'c', label: 'C .h' },
+    { value: 'bdf', label: 'BDF' },
+    { value: 'svg', label: 'SVG' }
   ];
 
   $: activePresetId = GRID_PRESETS.find((p) => p.cols === gridCols && p.rows === gridRows)?.id || '5x7';
+  $: activeCharset = CHARSET_GROUPS.find((g) => g.id === activeCharsetId) || CHARSET_GROUPS[0];
   $: activeRows = workingFont[activeChar] || emptyGlyph(gridRows);
-  $: jsonOutput = exportCompactJson(workingFont, jsonFormat, gridCols, gridRows);
+
+  $: exportOutput =
+    exportFormat === 'c'
+      ? exportCHeader(workingFont, gridCols, gridRows)
+      : exportFormat === 'bdf'
+        ? exportBdf(workingFont, gridCols, gridRows, 'PixelFontLab', proportionalPreview)
+        : exportFormat === 'svg'
+          ? exportSvgSheet(workingFont, gridCols, gridRows, proportionalPreview)
+          : exportCompactJson(workingFont, exportFormat, gridCols, gridRows);
 
   $: compareOptions = [
     { value: '__working__', label: `Working Draft (${gridCols}×${gridRows})` },
@@ -142,12 +161,11 @@
   $: snapA = resolveSnapshot(compareAId);
   $: snapB = resolveSnapshot(compareBId);
   $: sameCompareDims = snapA.cols === snapB.cols && snapA.rows === snapB.rows;
-  $: changedLetters = sameCompareDims ? getChangedLetters(snapA.font, snapB.font, snapA.rows) : LETTERS;
+  $: changedLetters = sameCompareDims ? getChangedLetters(snapA.font, snapB.font, snapA.rows) : ALL_CHARS;
   $: activeDiff = sameCompareDims
     ? diffGlyphs(snapA.font[activeChar] || [], snapB.font[activeChar] || [], snapA.cols, snapA.rows)
     : { grid: [], added: 0, removed: 0, changed: 0 };
   $: onionRows = showOnionSkin && snapA.cols === gridCols && snapA.rows === gridRows ? snapA.font[activeChar] || [] : null;
-  $: previewPixelSize = gridRows <= 7 ? 3 : gridRows <= 12 ? 2 : 1.5;
 
   function cellSizeClass(cols, rows) {
     if (cols <= 5 && rows <= 7) return 'h-9 w-9 sm:h-10 sm:w-10';
@@ -195,6 +213,13 @@
     gridCols = preset.cols;
     gridRows = preset.rows;
     toast({ title: `Grid scaled to ${preset.label} (${preset.tag})`, duration: 1600 });
+  }
+
+  function selectCharsetGroup(group) {
+    activeCharsetId = group.id;
+    if (!group.chars.includes(activeChar)) {
+      activeChar = group.chars[0];
+    }
   }
 
   function persistSnapshots(next) {
@@ -300,28 +325,30 @@
     if (compareBId === id) compareBId = '__working__';
   }
 
-  async function copyJson() {
+  async function copyExport() {
     try {
-      await navigator.clipboard.writeText(jsonOutput);
+      await navigator.clipboard.writeText(exportOutput);
       copied = true;
       setTimeout(() => {
         copied = false;
       }, 1500);
-      toast({ title: 'JSON bitmap map copied', duration: 1600 });
+      toast({ title: `${exportFormat.toUpperCase()} copied`, duration: 1600 });
     } catch {
       toast({ title: 'Clipboard blocked', tone: 'danger', duration: 2000 });
     }
   }
 
-  function downloadJson() {
-    const blob = new Blob([jsonOutput], { type: 'application/json' });
+  function downloadExport() {
+    const ext = exportFormat === 'c' ? 'h' : exportFormat === 'bdf' ? 'bdf' : exportFormat === 'svg' ? 'svg' : 'json';
+    const mime = exportFormat === 'svg' ? 'image/svg+xml' : exportFormat === 'c' || exportFormat === 'bdf' ? 'text/plain' : 'application/json';
+    const blob = new Blob([exportOutput], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `pixel-font-lab-${gridCols}x${gridRows}-${jsonFormat}.json`;
+    a.download = `pixel-font-lab-${gridCols}x${gridRows}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
-    toast({ title: 'JSON downloaded', duration: 1500 });
+    toast({ title: `Downloaded .${ext}`, duration: 1500 });
   }
 
   function handleKeydown(event) {
@@ -343,12 +370,14 @@
 
     if (event.key === '[' || (event.altKey && event.key === 'ArrowLeft')) {
       event.preventDefault();
-      const idx = LETTERS.indexOf(activeChar);
-      activeChar = LETTERS[(idx - 1 + LETTERS.length) % LETTERS.length];
+      const chars = activeCharset.chars;
+      const idx = chars.indexOf(activeChar);
+      activeChar = chars[(idx - 1 + chars.length) % chars.length];
     } else if (event.key === ']' || (event.altKey && event.key === 'ArrowRight')) {
       event.preventDefault();
-      const idx = LETTERS.indexOf(activeChar);
-      activeChar = LETTERS[(idx + 1) % LETTERS.length];
+      const chars = activeCharset.chars;
+      const idx = chars.indexOf(activeChar);
+      activeChar = chars[(idx + 1) % chars.length];
     }
   }
 </script>
@@ -360,7 +389,7 @@
     <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2.5">
         <span class="text-sm font-semibold text-ink sm:text-base">pixel-font-lab</span>
-        <span class="hidden text-xs text-ink-faint md:inline">│ A–Z Bitmap &amp; Calligraphy Editor</span>
+        <span class="hidden text-xs text-ink-faint md:inline">│ Bitmap &amp; Calligraphy Font Workbench</span>
       </div>
 
       <div class="flex items-center gap-1.5">
@@ -370,17 +399,17 @@
         <Button variant="ghost" size="sm" on:click={redo} disabled={redoStack.length === 0} title="Redo (Cmd/Ctrl+Shift+Z)">
           <Redo2 class="h-3.5 w-3.5" />
         </Button>
-        <Button variant="ghost" size="sm" on:click={copyJson} title="Copy compact JSON">
+        <Button variant="ghost" size="sm" on:click={copyExport} title="Copy current export">
           {#if copied}
             <Check class="h-3.5 w-3.5" />
           {:else}
             <Copy class="h-3.5 w-3.5" />
           {/if}
-          <span class="hidden sm:inline">Copy JSON</span>
+          <span class="hidden sm:inline">Copy</span>
         </Button>
-        <Button variant="ghost" size="sm" on:click={downloadJson} title="Download JSON file">
+        <Button variant="ghost" size="sm" on:click={downloadExport} title="Download export file">
           <Download class="h-3.5 w-3.5" />
-          <span class="hidden sm:inline">.json</span>
+          <span class="hidden sm:inline">Export</span>
         </Button>
         <Button variant="secondary" size="sm" on:click={toggleMode} aria-label="Toggle color mode">
           {#if mode === 'light'}
@@ -394,7 +423,7 @@
   </header>
 
   <main class="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-5 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
-    <!-- Left Column: Glyph Painter + Brushes + Resolution + Alphabet Strip -->
+    <!-- Left Column: Glyph Painter + Brushes + Resolution + Full Charset Picker -->
     <section class="space-y-4">
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -451,7 +480,7 @@
           class="mx-auto grid w-fit touch-none select-none gap-1 rounded-ui border border-line bg-canvas p-2.5"
           style="grid-template-columns: repeat({gridCols}, minmax(0, 1fr));"
           role="grid"
-          aria-label="{gridCols} by {gridRows} pixel editor for letter {activeChar}"
+          aria-label="{gridCols} by {gridRows} pixel editor for character {activeChar}"
         >
           {#each Array(gridRows) as _, y}
             {#each Array(gridCols) as __, x}
@@ -516,14 +545,27 @@
         </div>
       </div>
 
-      <!-- A-Z Picker -->
+      <!-- Full Charset Picker (A-Z, a-z, 0-9, Symbols) -->
       <div class="rounded-ui border border-line bg-surface p-3.5">
-        <div class="mb-2 flex items-center justify-between">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Alphabet (A–Z)</h2>
-          <span class="text-[11px] text-ink-faint">[ / ] to step</span>
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1">
+            {#each CHARSET_GROUPS as group}
+              <button
+                type="button"
+                on:click={() => selectCharsetGroup(group)}
+                class="rounded-ui border px-2 py-0.5 text-[11px] font-semibold transition-colors duration-fast {activeCharsetId === group.id
+                  ? 'border-ink bg-canvas text-ink'
+                  : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
+              >
+                {group.label}
+              </button>
+            {/each}
+          </div>
+          <span class="text-[11px] text-ink-faint">[ / ]</span>
         </div>
+
         <div class="grid grid-cols-7 gap-1.5">
-          {#each LETTERS as ch}
+          {#each activeCharset.chars as ch}
             {@const isDiff = changedLetters.includes(ch)}
             <button
               type="button"
@@ -541,7 +583,7 @@
       </div>
     </section>
 
-    <!-- Right Column: Live Word Preview, Snapshot Compare, JSON Export -->
+    <!-- Right Column: Live Word Preview, Snapshot Compare, Pro Exports -->
     <section class="min-w-0 space-y-4">
       <!-- Effortless Snapshot Compare -->
       <div class="rounded-ui border border-line bg-surface p-3.5">
@@ -649,7 +691,21 @@
           </div>
 
           <div class="space-y-2.5 rounded-ui border border-line bg-canvas p-3">
-            <TextField label="Sample word preview" variant="boxed" size="sm" bind:value={previewText} />
+            <div class="flex flex-wrap items-end gap-2">
+              <div class="min-w-[160px] flex-1">
+                <TextField label="Sample text preview" variant="boxed" size="sm" bind:value={previewText} />
+              </div>
+              <button
+                type="button"
+                on:click={() => (proportionalPreview = !proportionalPreview)}
+                class="mb-0.5 rounded-ui border px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-fast {proportionalPreview
+                  ? 'border-ink bg-surface text-ink'
+                  : 'border-line text-ink-faint hover:text-ink'}"
+                title="Toggle proportional advance width vs fixed monospace"
+              >
+                {proportionalPreview ? 'Proportional' : 'Monospace'}
+              </button>
+            </div>
             <div class="space-y-2 pt-1">
               <div>
                 <div class="mb-1 text-[10px] uppercase tracking-wider text-ink-faint">A: {snapA.name} ({snapA.cols}×{snapA.rows})</div>
@@ -658,6 +714,7 @@
                   font={snapA.font}
                   cols={snapA.cols}
                   rows={snapA.rows}
+                  proportional={proportionalPreview}
                   pixelSize={snapA.rows <= 7 ? 3 : snapA.rows <= 12 ? 2 : 1.5}
                 />
               </div>
@@ -668,6 +725,7 @@
                   font={snapB.font}
                   cols={snapB.cols}
                   rows={snapB.rows}
+                  proportional={proportionalPreview}
                   pixelSize={snapB.rows <= 7 ? 3 : snapB.rows <= 12 ? 2 : 1.5}
                 />
               </div>
@@ -676,17 +734,17 @@
         </div>
       </div>
 
-      <!-- Compact JSON Export -->
+      <!-- Multi-Format Export (JSON / C Header / BDF / SVG) -->
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
-            Compact JSON Bitmap Map ({gridCols}×{gridRows})
+            Export Font ({ALL_CHARS.length} glyphs, {gridCols}×{gridRows})
           </h2>
-          <div class="w-40">
-            <SegmentedControl options={formatOptions} bind:value={jsonFormat} label="JSON format" size="sm" full />
+          <div class="w-full sm:w-80">
+            <SegmentedControl options={formatOptions} bind:value={exportFormat} label="Export format" size="sm" full />
           </div>
         </div>
-        <pre class="max-h-56 overflow-auto rounded-ui border border-line bg-canvas p-3 text-[11px] leading-relaxed text-ink-soft">{jsonOutput}</pre>
+        <pre class="max-h-56 overflow-auto rounded-ui border border-line bg-canvas p-3 text-[11px] leading-relaxed text-ink-soft">{exportOutput}</pre>
       </div>
     </section>
   </main>

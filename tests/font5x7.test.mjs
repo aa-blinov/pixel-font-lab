@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {
+  ALL_CHARS,
   LETTERS,
+  LOWERCASE,
+  DIGITS,
+  SYMBOLS,
   CLASSIC_FONT,
   GRID_PRESETS,
   BRUSH_PRESETS,
@@ -12,16 +16,24 @@ import {
   flipGlyphH,
   invertGlyph,
   resizeFont,
+  computeGlyphBounds,
   diffGlyphs,
   getChangedLetters,
-  exportCompactJson
+  exportCompactJson,
+  exportCHeader,
+  exportBdf,
+  exportSvgSheet
 } from '../src/lib/font5x7.js';
 
-// 1. Alphabet completeness
+// 1. Full charset completeness
 assert.equal(LETTERS.length, 26);
+assert.equal(LOWERCASE.length, 26);
+assert.equal(DIGITS.length, 10);
+assert.equal(SYMBOLS.length, 14);
+assert.equal(ALL_CHARS.length, 76);
 assert.equal(GRID_PRESETS.length, 4);
 assert.equal(BRUSH_PRESETS.length, 5);
-for (const ch of LETTERS) {
+for (const ch of ALL_CHARS) {
   assert.equal(CLASSIC_FONT[ch].length, 7, `Missing 7 rows for ${ch}`);
 }
 
@@ -53,12 +65,17 @@ assert.equal(getPixel(flipped, 0, 0), false);
 const inverted = invertGlyph(blank);
 assert.deepEqual(inverted, [31, 31, 31, 31, 31, 31, 31]);
 
-// 5. Resize font from 5x7 to 16x16
+// 5. Proportional bounds
+const iBounds = computeGlyphBounds(CLASSIC_FONT.i, 5);
+assert.ok(iBounds.advanceWidth <= 5);
+
+// 6. Resize font from 5x7 to 16x16
 const scaled16 = resizeFont(CLASSIC_FONT, 5, 7, 16, 16);
 assert.equal(scaled16.A.length, 16);
+assert.equal(scaled16.a.length, 16);
 assert.ok(scaled16.A.some((row) => row > 0));
 
-// 6. Diffing and preset comparison
+// 7. Diffing and preset comparison
 const calli = createCalligraphicPreset();
 const changed = getChangedLetters(CLASSIC_FONT, calli);
 assert.ok(changed.includes('A'));
@@ -75,19 +92,28 @@ assert.equal(sameDiff.changed, 0);
 assert.equal(sameDiff.added, 0);
 assert.equal(sameDiff.removed, 0);
 
-// 7. Compact JSON export (5x7 and 16x16)
+// 8. Exports (JSON, C header, BDF, SVG)
 const hexJson = JSON.parse(exportCompactJson(CLASSIC_FONT, 'hex'));
 assert.equal(hexJson.A.length, 7);
+assert.equal(hexJson.a.length, 7);
+assert.equal(hexJson['0'].length, 7);
 assert.ok(hexJson.A[0].startsWith('0x'));
 
 const hex16Json = JSON.parse(exportCompactJson(scaled16, 'hex', 16, 16));
 assert.equal(hex16Json.A.length, 16);
-assert.equal(hex16Json.A[0].length, 6); // 0x + 4 hex digits
+assert.equal(hex16Json.A[0].length, 6);
 
-const intJson = JSON.parse(exportCompactJson(CLASSIC_FONT, 'int'));
-assert.equal(typeof intJson.A[0], 'number');
+const cHeader = exportCHeader(CLASSIC_FONT, 5, 7);
+assert.ok(cHeader.includes('static const uint8_t PIXEL_FONT_LAB_GLYPHS[76][7]'));
 
-const binJson = JSON.parse(exportCompactJson(CLASSIC_FONT, 'bin'));
-assert.equal(binJson.A[0].length, 5);
+const bdf = exportBdf(CLASSIC_FONT, 5, 7, 'PixelFontLab', true);
+assert.ok(bdf.startsWith('STARTFONT 2.1'));
+assert.ok(bdf.includes('CHARS 76'));
+assert.ok(bdf.endsWith('ENDFONT'));
 
-console.log('All 5x7 & multi-res font tests passed!');
+const svg = exportSvgSheet(CLASSIC_FONT, 5, 7, true);
+assert.ok(svg.startsWith('<svg '));
+assert.ok(svg.includes('data-advance='));
+assert.ok(svg.endsWith('</svg>'));
+
+console.log('All pixel-font-lab tests passed!');

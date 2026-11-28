@@ -1,6 +1,6 @@
 # pixel-font-lab
 
-Paint custom bitmap and calligraphic glyphs for `A-Z` (`5x7`, `8x12`, `12x16`, `16x16`), save and switch between named versions, compare any two states side-by-side, and export a compact JSON bitmap map.
+Paint custom bitmap and calligraphic glyphs for `A-Z`, `a-z`, `0-9`, and symbols (`5x7`, `8x12`, `12x16`, `16x16`), save and switch between named versions, compare any two states side-by-side, and export to JSON, C header (`.h`), BDF (`.bdf`), or SVG sprite sheet (`.svg`).
 
 Live demo: https://aa-blinov.github.io/pixel-font-lab/
 
