@@ -32,6 +32,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- Panel titles shortened to `Compare` and `Export` (glyph count and size shown as a caption).
+- `Zoom` appears only on touch or narrow screens, where it helps; desktop grids already fit.
+- Phones show a live sample line right under the editor, so you see words while painting.
+- Toasts appear at the top on phones so they never cover the tools under the grid.
+- Switching light/dark changes every colour in one frame (no element-by-element fade).
+- Specimen lists characters the font does not contain instead of dropping them silently.
+- C header labels the apostrophe glyph as `'apostrophe'` instead of `'''`.
 - Undo/redo and glyph tools moved under the grid (thumb reach on phones) with word labels: `Copy`, `Paste`, `Flip`, `Invert`, `Clear`, `Reset`.
 - `Copy` / `Download` moved next to the export format picker.
 - Charset tabs read `ABC`, `abc`, `АБВ`, `абв` so Latin and Cyrillic are distinguishable at a glance.

@@ -7,3 +7,9 @@
 html {
   scrollbar-gutter: stable;
 }
+
+/* Theme switch: change every colour in one frame instead of fading element by element. */
+.theme-switching,
+.theme-switching * {
+  transition: none !important;
+}

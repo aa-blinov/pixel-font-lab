@@ -462,7 +462,7 @@ export function exportCHeader(font, cols = COLS, totalRows = ROWS, options = {})
     const rows = font[ch] || emptyGlyph(totalRows);
     const values = columnMajor ? glyphToColumnBytes(rows, cols, totalRows) : rows;
     const list = values.map((v) => hexByte(v, hexDigits)).join(', ');
-    const label = ch === ' ' ? 'space' : ch === '\\' ? 'backslash' : ch;
+    const label = { ' ': 'space', '\\': 'backslash', "'": 'apostrophe' }[ch] || ch;
     lines.push(`  { ${list} }, // '${label}' U+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
   }
   lines.push('};', '');

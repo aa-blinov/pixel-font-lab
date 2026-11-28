@@ -125,6 +125,13 @@
   let pixelGridEl;
   let zoomed = false;
   let showKeys = false;
+  // Zoom only helps on touch or narrow screens; on a desktop the large grids already fit
+  const zoomQuery = typeof window !== 'undefined' ? window.matchMedia('(pointer: coarse), (max-width: 640px)') : null;
+  const phoneQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 640px)') : null;
+  let zoomUseful = zoomQuery?.matches ?? false;
+  let isPhone = phoneQuery?.matches ?? false;
+  zoomQuery?.addEventListener('change', (e) => (zoomUseful = e.matches));
+  phoneQuery?.addEventListener('change', (e) => (isPhone = e.matches));
   let helpHeadingEl;
   let importInputEl;
   let exportGroups = CHARSET_GROUPS.map((g) => g.id);
@@ -206,12 +213,13 @@
   $: activeRows = workingFont[activeChar] || emptyGlyph(gridRows);
   $: scheduleDraftSave(workingFont, gridCols, gridRows, fontsByGrid);
   $: savedGridKeys = new Set([...Object.keys(fontsByGrid), `${gridCols}x${gridRows}`]);
-  $: canZoom = gridCols > 8;
+  $: canZoom = gridCols > 8 && zoomUseful;
   $: if (!canZoom) zoomed = false;
   $: if (focusX >= gridCols) focusX = gridCols - 1;
   $: if (focusY >= gridRows) focusY = gridRows - 1;
 
   $: exportChars = charsForGroups(exportGroups);
+  $: missingChars = [...new Set(Array.from(previewText || ''))].filter((c) => c !== ' ' && !ALL_CHARS.includes(c));
   $: symbolPrefix = sanitizeSymbolPrefix(symbolPrefixInput);
   $: exportOutput =
     exportFormat === 'c'
@@ -447,7 +455,11 @@
 
   function toggleMode() {
     mode = mode === 'light' ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-mode', mode);
+    // Switch every colour at once instead of letting each element's transition fade through mixed states
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    root.setAttribute('data-mode', mode);
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
     try {
       localStorage.setItem(MODE_KEY, mode);
     } catch {
@@ -824,6 +836,19 @@
         </div>
         </div>
 
+        <!-- Phones: see the sample text while painting, without scrolling to Specimen -->
+        <div class="mt-3 overflow-hidden rounded-ui bg-canvas px-3 py-2 lg:hidden">
+          <GlyphPreview
+            text={previewText}
+            font={workingFont}
+            cols={gridCols}
+            rows={gridRows}
+            proportional={proportionalPreview}
+            pixelSize={gridRows <= 7 ? 2 : gridRows <= 12 ? 1.5 : 1}
+            label="Live sample"
+          />
+        </div>
+
         <!-- History, move and edit tools: right under the grid, within thumb reach on phones -->
         <div class="mt-3 space-y-1">
           <div class="flex items-center justify-between gap-2">
@@ -941,6 +966,9 @@
             pixelSize={gridRows <= 7 ? 4 : gridRows <= 12 ? 3 : 2}
             label="Working draft specimen"
           />
+          {#if missingChars.length}
+            <p class="text-xs text-ink-faint">Not in this font: {missingChars.join(' ')}</p>
+          {/if}
           <div class="border-t border-line pt-3">
             <GlyphPreview
               text={activeCharset.chars.join('')}
@@ -961,7 +989,7 @@
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <GitCompare class="h-4 w-4 text-ink-soft" />
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Snapshot Compare (A vs B)</h2>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Compare</h2>
           </div>
           <Badge tone={changedLetters.length > 0 ? 'warning' : 'success'}>
             {changedLetters.length === 0
@@ -1114,9 +1142,10 @@
       <!-- Multi-Format Export (JSON / C Header / BDF / SVG) -->
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
-            Export Font ({exportChars.length} glyphs, {gridCols}×{gridRows})
-          </h2>
+          <div class="flex items-baseline gap-2">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Export</h2>
+            <span class="text-xs text-ink-faint">{exportChars.length} glyphs · {gridCols}×{gridRows}</span>
+          </div>
           <div class="flex items-center">
             <Button variant="secondary" size="sm" class="px-2" on:click={copyExport} title="Copy to clipboard">
               {#if copied}
@@ -1174,5 +1203,5 @@
   </main>
 
   <p class="sr-only" aria-live="polite">Editing glyph {glyphName(activeChar)}</p>
-  <Toaster />
+  <Toaster position={isPhone ? 'top-right' : 'bottom-right'} />
 </div>
