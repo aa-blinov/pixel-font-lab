@@ -7,10 +7,10 @@ export const CYR_LOWER = 'абвгдеёжзийклмнопрстуфхцчшщ
 export const ALL_CHARS = [...LETTERS, ...LOWERCASE, ...DIGITS, ...SYMBOLS, ...CYR_UPPER, ...CYR_LOWER];
 
 export const CHARSET_GROUPS = [
-  { id: 'upper', label: 'A–Z', chars: LETTERS },
-  { id: 'lower', label: 'a–z', chars: LOWERCASE },
-  { id: 'cyr-upper', label: 'А–Я', chars: CYR_UPPER },
-  { id: 'cyr-lower', label: 'а–я', chars: CYR_LOWER },
+  { id: 'upper', label: 'ABC', chars: LETTERS },
+  { id: 'lower', label: 'abc', chars: LOWERCASE },
+  { id: 'cyr-upper', label: 'АБВ', chars: CYR_UPPER },
+  { id: 'cyr-lower', label: 'абв', chars: CYR_LOWER },
   { id: 'digits', label: '0–9', chars: DIGITS },
   { id: 'symbols', label: 'Sym', chars: SYMBOLS }
 ];
@@ -272,6 +272,26 @@ export function invertGlyph(rows, cols = COLS) {
 export function resizeGlyph(rows, fromCols, fromRows, toCols, toRows) {
   if (fromCols === toCols && fromRows === toRows) return [...rows];
   let out = emptyGlyph(toRows);
+
+  // Upscaling by a whole factor keeps every stroke the same width (no uneven 3/4px columns);
+  // the scaled glyph is centered in the larger cell.
+  const scale = Math.min(Math.floor(toCols / fromCols), Math.floor(toRows / fromRows));
+  if (scale >= 2) {
+    const offsetX = Math.floor((toCols - fromCols * scale) / 2);
+    const offsetY = Math.floor((toRows - fromRows * scale) / 2);
+    for (let y = 0; y < fromRows; y += 1) {
+      for (let x = 0; x < fromCols; x += 1) {
+        if (!getPixel(rows, x, y, fromCols)) continue;
+        for (let dy = 0; dy < scale; dy += 1) {
+          for (let dx = 0; dx < scale; dx += 1) {
+            out = setPixel(out, offsetX + x * scale + dx, offsetY + y * scale + dy, true, toCols);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
   for (let y = 0; y < toRows; y += 1) {
     const sy = Math.min(fromRows - 1, Math.floor((y * fromRows) / toRows));
     for (let x = 0; x < toCols; x += 1) {

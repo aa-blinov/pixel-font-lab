@@ -11,6 +11,16 @@ All notable changes to this project will be documented in this file.
 - Keyboard pixel editing: arrow keys move focus inside the grid, `Enter`/`Space` toggles a pixel.
 - Full Russian Cyrillic charset (`А-Я`, `а-я`, including `Ё`/`ё`, 66 glyphs) with built-in 5x7 bitmaps and `А–Я` / `а–я` picker tabs; total coverage is now 142 glyphs across JSON, C header, BDF, and SVG exports.
 
+- Type any supported character (Latin, Cyrillic, digits, symbols) to jump to its glyph; `Shift`+arrows move the glyph, `Delete` clears it.
+- Upscaling to `12x16` / `16x16` uses whole-factor scaling, so strokes stay uniform.
+
+### Changed
+
+- Undo/redo and glyph tools moved under the grid (thumb reach on phones) with word labels: `Copy`, `Paste`, `Flip`, `Invert`, `Clear`, `Reset`.
+- `Copy` / `Download` moved next to the export format picker.
+- Charset tabs read `ABC`, `abc`, `АБВ`, `абв` so Latin and Cyrillic are distinguishable at a glance.
+- Compare output is one flat well instead of nested bordered boxes; editor, specimen and export wells share one borderless style.
+
 ### Fixed
 
 - Snapshot Compare against `Working Draft (live)` now updates while you paint (diff, badge, preview, changed-glyph markers).

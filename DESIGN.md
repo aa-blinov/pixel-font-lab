@@ -14,11 +14,13 @@ design_system: "@monos/ui"
 
 ## Layout & Hierarchy
 
-- **Top bar**: Brand mark, mode/preset actions, and snapshot quick status.
-- **Left / Primary column**: `A-Z` glyph selector with changed-glyph indicators, interactive 5x7 pixel grid, and single-click transforms.
-- **Secondary column**: Named Snapshot manager, `A vs B` Snapshot Compare panel (diff grid + side-by-side `GlyphPreview`), and compact JSON export (`Hex`, `Int`, `Bin`).
+- **Top bar**: Brand mark and light/dark toggle only.
+- **Left / Primary column**: Interactive pixel grid (5x7 up to 16x16) with grid presets and nibs above, word-labelled history/move/edit tools directly below (thumb reach on phones), then the charset picker (`ABC`, `abc`, `АБВ`, `абв`, `0–9`, `Sym`) with changed-glyph indicators.
+- **Secondary column**: `Specimen` (live working-draft text and charset sheet), `Snapshot Compare` (save, A/B selection, one flat well holding the diff grid and side-by-side previews), and `Export` with `Copy` / `Download` beside the format picker.
+- **Wells**: Editor, specimen, compare output, and export code sit on borderless `bg-canvas` wells inside `bg-surface` panels; never a bordered box inside a bordered box.
 
 ## Interaction Notes
 
-- Pointer-down + drag paints or erases cells smoothly without accidental text selection.
+- Pointer-down + drag paints or erases cells smoothly without accidental text selection; arrow keys move focus inside the grid and `Enter`/`Space` toggle a pixel.
+- Typing any supported character jumps to its glyph; `Shift`+arrows move the glyph; `Delete` clears it.
 - Compare mode defaults `Base (A)` to a saved snapshot and `Target (B)` to `Working Draft (live)` so changes are visible immediately as you paint.

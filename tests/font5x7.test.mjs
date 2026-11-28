@@ -78,6 +78,9 @@ const scaled16 = resizeFont(CLASSIC_FONT, 5, 7, 16, 16);
 assert.equal(scaled16.A.length, 16);
 assert.equal(scaled16.a.length, 16);
 assert.ok(scaled16.A.some((row) => row > 0));
+// Whole-factor upscale: every 5x7 pixel becomes an identical 2x2 block (uniform stroke width)
+const litCount = (rows, cols) => rows.reduce((n, r) => n + r.toString(2).split('').filter((b) => b === '1').length, 0);
+assert.equal(litCount(scaled16.A, 16), litCount(CLASSIC_FONT.A, 5) * 4);
 
 // 7. Diffing and preset comparison
 const calli = createCalligraphicPreset();

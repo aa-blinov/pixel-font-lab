@@ -6,21 +6,14 @@
     ArrowRight,
     ArrowUp,
     Check,
-    ClipboardCopy,
-    ClipboardPaste,
     Copy,
     Download,
-    Eraser,
-    FlipHorizontal,
     GitCompare,
     Layers,
     Moon,
     Plus,
-    Redo2,
-    RotateCcw,
     Sun,
-    Trash2,
-    Undo2
+    Trash2
   } from 'lucide-svelte';
   import GlyphPreview from './lib/GlyphPreview.svelte';
   import {
@@ -266,6 +259,12 @@
     }, 300);
   }
 
+  function jumpToChar(ch) {
+    const group = CHARSET_GROUPS.find((g) => g.chars.includes(ch));
+    if (group) activeCharsetId = group.id;
+    activeChar = ch;
+  }
+
   function selectCharsetGroup(group) {
     activeCharsetId = group.id;
     if (!group.chars.includes(activeChar)) {
@@ -325,7 +324,7 @@
 
   function handlePixelKeydown(event, x, y) {
     const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
     if (moves[event.key]) {
       event.preventDefault();
       event.stopPropagation();
@@ -447,6 +446,29 @@
       return;
     }
 
+    if (event.metaKey || event.ctrlKey) return;
+
+    const shiftMoves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (event.shiftKey && !event.altKey && shiftMoves[event.key]) {
+      event.preventDefault();
+      const [dx, dy] = shiftMoves[event.key];
+      updateActiveRows(shiftGlyph(activeRows, dx, dy, gridCols, gridRows));
+      return;
+    }
+
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      updateActiveRows(emptyGlyph(gridRows));
+      return;
+    }
+
+    // Type any supported character to jump straight to its glyph
+    if (!event.altKey && event.key !== '[' && event.key !== ']' && ALL_CHARS.includes(event.key)) {
+      event.preventDefault();
+      jumpToChar(event.key);
+      return;
+    }
+
     if (event.key === '[' || (event.altKey && event.key === 'ArrowLeft')) {
       event.preventDefault();
       const chars = activeCharset.chars;
@@ -471,33 +493,13 @@
         <span class="hidden text-xs text-ink-faint md:inline">│ Bitmap &amp; Calligraphy Font Workbench</span>
       </div>
 
-      <div class="flex items-center gap-1.5">
-        <Button variant="ghost" size="sm" on:click={undo} disabled={undoStack.length === 0} title="Undo (Cmd/Ctrl+Z)">
-          <Undo2 class="h-3.5 w-3.5" />
-        </Button>
-        <Button variant="ghost" size="sm" on:click={redo} disabled={redoStack.length === 0} title="Redo (Cmd/Ctrl+Shift+Z)">
-          <Redo2 class="h-3.5 w-3.5" />
-        </Button>
-        <Button variant="ghost" size="sm" on:click={copyExport} title="Copy current export">
-          {#if copied}
-            <Check class="h-3.5 w-3.5" />
-          {:else}
-            <Copy class="h-3.5 w-3.5" />
-          {/if}
-          <span class="hidden sm:inline">Copy</span>
-        </Button>
-        <Button variant="ghost" size="sm" on:click={downloadExport} title="Download export file">
-          <Download class="h-3.5 w-3.5" />
-          <span class="hidden sm:inline">Export</span>
-        </Button>
-        <Button variant="secondary" size="sm" on:click={toggleMode} aria-label="Toggle color mode">
-          {#if mode === 'light'}
-            <Moon class="h-3.5 w-3.5" />
-          {:else}
-            <Sun class="h-3.5 w-3.5" />
-          {/if}
-        </Button>
-      </div>
+      <Button variant="secondary" size="sm" on:click={toggleMode} aria-label="Toggle color mode" title="Toggle light / dark">
+        {#if mode === 'light'}
+          <Moon class="h-3.5 w-3.5" />
+        {:else}
+          <Sun class="h-3.5 w-3.5" />
+        {/if}
+      </Button>
     </div>
   </header>
 
@@ -559,7 +561,7 @@
 
         <!-- Interactive Pixel Grid -->
         <div
-          class="mx-auto grid w-fit touch-none select-none gap-1 rounded-ui border border-line bg-canvas p-2.5"
+          class="mx-auto grid w-fit touch-none select-none gap-1 rounded-ui bg-canvas p-2.5"
           style="grid-template-columns: repeat({gridCols}, minmax(0, 1fr));"
           role="group"
           aria-label="{gridCols} by {gridRows} pixel editor for character {activeChar}. Arrow keys move, Enter or Space toggles."
@@ -593,42 +595,35 @@
           {/each}
         </div>
 
-        <!-- Glyph Transform & Clipboard Tools -->
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex items-center gap-0.5">
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, -1, 0, gridCols, gridRows))} title="Shift left">
-              <ArrowLeft class="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, -1, gridCols, gridRows))} title="Shift up">
-              <ArrowUp class="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, 1, gridCols, gridRows))} title="Shift down">
-              <ArrowDown class="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 1, 0, gridCols, gridRows))} title="Shift right">
-              <ArrowRight class="h-3.5 w-3.5" />
-            </Button>
+        <!-- History, move and edit tools: right under the grid, within thumb reach on phones -->
+        <div class="mt-3 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center">
+              <Button variant="secondary" size="sm" class="px-2" on:click={undo} disabled={undoStack.length === 0} title="Undo (Cmd/Ctrl+Z)">Undo</Button>
+              <Button variant="secondary" size="sm" class="px-2" on:click={redo} disabled={redoStack.length === 0} title="Redo (Cmd/Ctrl+Shift+Z)">Redo</Button>
+            </div>
+            <div class="flex items-center" role="group" aria-label="Move glyph (Shift + arrow keys)">
+              <Button variant="secondary" size="sm" class="px-2" on:click={() => updateActiveRows(shiftGlyph(activeRows, -1, 0, gridCols, gridRows))} aria-label="Move left" title="Move left (Shift+←)">
+                <ArrowLeft class="h-3.5 w-3.5" />
+              </Button>
+              <Button variant="secondary" size="sm" class="px-2" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, -1, gridCols, gridRows))} aria-label="Move up" title="Move up (Shift+↑)">
+                <ArrowUp class="h-3.5 w-3.5" />
+              </Button>
+              <Button variant="secondary" size="sm" class="px-2" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, 1, gridCols, gridRows))} aria-label="Move down" title="Move down (Shift+↓)">
+                <ArrowDown class="h-3.5 w-3.5" />
+              </Button>
+              <Button variant="secondary" size="sm" class="px-2" on:click={() => updateActiveRows(shiftGlyph(activeRows, 1, 0, gridCols, gridRows))} aria-label="Move right" title="Move right (Shift+→)">
+                <ArrowRight class="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
-
-          <div class="flex items-center gap-0.5">
-            <Button variant="ghost" size="sm" on:click={copyGlyph} title="Copy glyph">
-              <ClipboardCopy class="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" on:click={pasteGlyph} disabled={!clipboardGlyph} title="Paste glyph">
-              <ClipboardPaste class="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(flipGlyphH(activeRows, gridCols))} title="Flip horizontal">
-              <FlipHorizontal class="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(invertGlyph(activeRows, gridCols))} title="Invert pixels">
-              <span>Inv</span>
-            </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(emptyGlyph(gridRows))} title="Clear glyph">
-              <Eraser class="h-3.5 w-3.5" />
-            </Button>
-            <Button variant="ghost" size="sm" on:click={resetActiveGlyph} title="Reset to Classic">
-              <RotateCcw class="h-3.5 w-3.5" />
-            </Button>
+          <div class="grid grid-cols-3 border-t border-line pt-1 sm:grid-cols-6">
+            <Button variant="secondary" size="sm" class="px-1" on:click={copyGlyph} title="Copy this glyph">Copy</Button>
+            <Button variant="secondary" size="sm" class="px-1" on:click={pasteGlyph} disabled={!clipboardGlyph} title="Paste copied glyph">Paste</Button>
+            <Button variant="secondary" size="sm" class="px-1" on:click={() => updateActiveRows(flipGlyphH(activeRows, gridCols))} title="Mirror horizontally">Flip</Button>
+            <Button variant="secondary" size="sm" class="px-1" on:click={() => updateActiveRows(invertGlyph(activeRows, gridCols))} title="Invert all pixels">Invert</Button>
+            <Button variant="secondary" size="sm" class="px-1" on:click={() => updateActiveRows(emptyGlyph(gridRows))} title="Clear glyph (Delete)">Clear</Button>
+            <Button variant="secondary" size="sm" class="px-1" on:click={resetActiveGlyph} title="Restore the built-in glyph">Reset</Button>
           </div>
         </div>
       </div>
@@ -650,7 +645,7 @@
               </button>
             {/each}
           </div>
-          <span class="text-[11px] text-ink-faint" title="Previous / next glyph">[ ] prev / next</span>
+          <span class="text-[11px] text-ink-faint">Type a letter to jump · [ ]</span>
         </div>
 
         <div class="grid grid-cols-7 gap-1.5">
@@ -788,8 +783,8 @@
         </div>
 
         <!-- Diff Output: Pixel Overlay + Side-by-Side Word Preview -->
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-[auto_1fr]">
-          <div class="rounded-ui border border-line bg-canvas p-3">
+        <div class="grid grid-cols-1 rounded-ui bg-canvas md:grid-cols-[auto_1fr]">
+          <div class="border-b border-line p-3 md:border-b-0 md:border-r">
             <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-ink-faint">
               <span>Diff '{activeChar}'</span>
               {#if sameCompareDims}
@@ -826,7 +821,7 @@
             {/if}
           </div>
 
-          <div class="space-y-2.5 rounded-ui border border-line bg-canvas p-3">
+          <div class="min-w-0 p-3">
 
             <div class="space-y-2">
               <div>
@@ -862,11 +857,25 @@
           <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
             Export Font ({ALL_CHARS.length} glyphs, {gridCols}×{gridRows})
           </h2>
-          <div class="w-full sm:w-80">
-            <SegmentedControl options={formatOptions} bind:value={exportFormat} label="Export format" size="sm" full />
+          <div class="flex items-center">
+            <Button variant="secondary" size="sm" class="px-2" on:click={copyExport} title="Copy to clipboard">
+              {#if copied}
+                <Check class="h-3.5 w-3.5" />
+              {:else}
+                <Copy class="h-3.5 w-3.5" />
+              {/if}
+              <span>Copy</span>
+            </Button>
+            <Button variant="secondary" size="sm" class="px-2" on:click={downloadExport} title="Download file">
+              <Download class="h-3.5 w-3.5" />
+              <span>Download</span>
+            </Button>
           </div>
         </div>
-        <pre class="max-h-56 overflow-auto rounded-ui border border-line bg-canvas p-3 text-[11px] leading-relaxed text-ink-soft">{exportOutput}</pre>
+        <div class="mb-2.5">
+          <SegmentedControl options={formatOptions} bind:value={exportFormat} label="Export format" size="sm" full />
+        </div>
+                <pre class="max-h-56 overflow-auto rounded-ui bg-canvas p-3 text-[11px] leading-relaxed text-ink-soft">{exportOutput}</pre>
       </div>
     </section>
   </main>
