@@ -40,6 +40,7 @@
     invertGlyph,
     paintBrush,
     resizeFont,
+    resizeGlyph,
     shiftGlyph
   } from './lib/font5x7.js';
 
@@ -151,7 +152,7 @@
   }
   let activeCharsetId = 'upper';
   let activeChar = 'A';
-  let previewText = 'Calligraphy 01!';
+  let previewText = 'Hello, Привет! 0123';
   let exportFormat = 'hex';
   let newSnapshotName = '';
   let compareAId = snapshots[0]?.id || 'classic';
@@ -201,7 +202,7 @@
           : exportCompactJson(workingFont, exportFormat, gridCols, gridRows);
 
   $: compareOptions = [
-    { value: '__working__', label: `Working Draft (${gridCols}×${gridRows})` },
+    { value: '__working__', label: `Working Draft (live, ${gridCols}×${gridRows})` },
     ...snapshots.map((s) => ({ value: s.id, label: `${s.name} (${s.cols || 5}×${s.rows || 7})` }))
   ];
 
@@ -427,18 +428,16 @@
   }
 
   function copyGlyph() {
-    clipboardGlyph = [...activeRows];
+    clipboardGlyph = { rows: [...activeRows], cols: gridCols, height: gridRows };
     toast({ title: `Copied '${activeChar}' glyph`, duration: 1300 });
   }
 
   function pasteGlyph() {
     if (!clipboardGlyph) return;
-    if (clipboardGlyph.length !== gridRows) {
-      toast({ title: 'Clipboard glyph has different row height', tone: 'warning', duration: 1800 });
-      return;
-    }
-    updateActiveRows([...clipboardGlyph]);
-    toast({ title: `Pasted into '${activeChar}'`, duration: 1300 });
+    const { rows, cols, height } = clipboardGlyph;
+    const fits = cols === gridCols && height === gridRows;
+    updateActiveRows(fits ? [...rows] : resizeGlyph(rows, cols, height, gridCols, gridRows));
+    toast({ title: fits ? `Pasted into '${glyphName(activeChar)}'` : `Pasted and rescaled ${cols}×${height} → ${gridCols}×${gridRows}`, duration: 1500 });
   }
 
   function resetActiveGlyph() {
@@ -451,25 +450,32 @@
   }
 
   function saveSnapshot() {
-    const trimmed = newSnapshotName.trim() || `v${snapshots.length + 1} (${gridCols}x${gridRows})`;
+    const trimmed = newSnapshotName.trim() || `v${snapshots.length + 1}`;
     const id = `snap_${Date.now()}`;
     const next = [
       ...snapshots,
       { id, name: trimmed, cols: gridCols, rows: gridRows, font: cloneFont(workingFont, gridRows), builtIn: false }
     ];
     persistSnapshots(next);
-    compareBId = id;
+    // Compare the live draft against what was just saved
+    compareAId = id;
+    compareBId = '__working__';
     newSnapshotName = '';
     toast({ title: `Saved "${trimmed}"`, tone: 'success', duration: 1600 });
   }
 
   function loadSnapshot(snap) {
     pushHistory();
+    const prevCols = gridCols;
+    const prevRows = gridRows;
+    const prevFont = cloneFont(workingFont, gridRows);
     gridCols = snap.cols || COLS;
     gridRows = snap.rows || ROWS;
     workingFont = cloneFont(snap.font, gridRows);
-    fontsByGrid = {};
-    toast({ title: `Loaded "${snap.name}" (${gridCols}×${gridRows})`, description: 'Undo brings back your previous draft and grid versions.', duration: 2400 });
+    // Keep the previous draft as the version for its own grid size; the loaded font takes over its size
+    const { [gridKey(gridCols, gridRows)]: _replaced, ...rest } = { ...fontsByGrid, [gridKey(prevCols, prevRows)]: prevFont };
+    fontsByGrid = rest;
+    toast({ title: `Loaded "${snap.name}" (${gridCols}×${gridRows})`, description: 'Undo restores your previous draft.', duration: 2400 });
   }
 
   function deleteSnapshot(id) {
@@ -618,7 +624,7 @@
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
-            Glyph '{glyphName(activeChar)}' ({gridCols}×{gridRows})
+            Glyph '<span class="normal-case">{glyphName(activeChar)}</span>' ({gridCols}×{gridRows})
           </h2>
           <div class="flex items-center gap-1.5">
           {#if canZoom}
@@ -627,7 +633,7 @@
               on:click={() => (zoomed = !zoomed)}
               aria-pressed={zoomed}
               title="Bigger cells: swipe to scroll, tap to toggle a pixel"
-              class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {zoomed
+              class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 max-sm:py-2 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {zoomed
                 ? 'border-ink bg-canvas text-ink'
                 : 'border-line text-ink-faint hover:text-ink'}"
             >
@@ -638,7 +644,7 @@
           <button
             type="button"
             on:click={() => (showOnionSkin = !showOnionSkin)}
-            class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {showOnionSkin
+            class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 max-sm:py-2 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {showOnionSkin
               ? 'border-ink bg-canvas text-ink'
               : 'border-line text-ink-faint hover:text-ink'}"
             title="Show Base (A) ghost overlay inside editor cells"
@@ -680,7 +686,7 @@
               type="button"
               on:click={() => (activeBrush = brush.id)}
               aria-pressed={activeBrush === brush.id}
-              class="rounded-ui border px-2 py-0.5 text-[11px] transition-colors duration-fast {activeBrush === brush.id
+              class="rounded-ui border px-2 py-0.5 max-sm:py-2 text-[11px] transition-colors duration-fast {activeBrush === brush.id
                 ? 'border-ink bg-canvas font-semibold text-ink'
                 : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
             >
@@ -700,7 +706,7 @@
           style="grid-template-columns: repeat({gridCols}, {zoomed ? '2rem' : 'minmax(0, 1fr)'});"
           role="group"
           on:pointermove={handleGridPointerMove}
-          aria-label="{gridCols} by {gridRows} pixel editor for character {activeChar}. Arrow keys move, Enter or Space toggles."
+          aria-label="{gridCols} by {gridRows} pixel editor for character {glyphName(activeChar)}. Arrow keys move, Enter or Space toggles."
           bind:this={pixelGridEl}
         >
           {#each Array(gridRows) as _, y}
@@ -725,7 +731,7 @@
                 class="relative flex items-center justify-center rounded-[2px] border transition-colors duration-fast {zoomed ? 'h-8 w-8' : cellSizeClass(gridCols, gridRows)} {on
                   ? 'border-ink bg-ink'
                   : onion
-                    ? 'border-warning/60 bg-surface hover:border-ink-soft'
+                    ? 'border-warning bg-surface hover:border-ink-soft'
                     : 'border-line bg-surface hover:border-ink-soft'}"
               >
                 {#if !on && onion}
@@ -779,7 +785,7 @@
                 type="button"
                 on:click={() => selectCharsetGroup(group)}
                 aria-pressed={activeCharsetId === group.id}
-                class="rounded-ui border px-2 py-0.5 text-[11px] font-semibold transition-colors duration-fast {activeCharsetId === group.id
+                class="rounded-ui border px-2 py-0.5 max-sm:py-2 text-[11px] font-semibold transition-colors duration-fast {activeCharsetId === group.id
                   ? 'border-ink bg-canvas text-ink'
                   : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
               >
@@ -787,7 +793,7 @@
               </button>
             {/each}
           </div>
-          <span class="text-[11px] text-ink-faint">Type a letter to jump · [ ]</span>
+          <span class="text-xs text-ink-faint">Type a letter to jump · [ ]</span>
         </div>
 
         <div class="grid grid-cols-7 gap-1.5">
@@ -796,9 +802,9 @@
             <button
               type="button"
               on:click={() => (activeChar = ch)}
-              aria-label={glyphName(ch)}
+              aria-label={isDiff ? `${glyphName(ch)}, changed` : glyphName(ch)}
               aria-pressed={activeChar === ch}
-              title={glyphName(ch)}
+              title={isDiff ? `${glyphName(ch)} (changed vs A)` : glyphName(ch)}
               class="relative flex h-9 items-center justify-center rounded-ui border text-xs font-semibold transition-colors duration-fast {activeChar === ch
                 ? 'border-ink bg-canvas text-ink'
                 : isDiff
@@ -819,6 +825,9 @@
                   {/each}
                 </svg>
               {/if}
+              {#if isDiff}
+                <span class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true"></span>
+              {/if}
             </button>
           {/each}
         </div>
@@ -831,7 +840,7 @@
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Specimen</h2>
-          <span class="text-[11px] text-ink-faint">Working draft · {gridCols}×{gridRows}</span>
+          <span class="text-xs text-ink-faint">Working draft · {gridCols}×{gridRows}</span>
         </div>
         <div class="flex flex-wrap items-end gap-2">
           <div class="min-w-[160px] flex-1">
@@ -884,7 +893,7 @@
           <Badge tone={changedLetters.length > 0 ? 'warning' : 'success'}>
             {changedLetters.length === 0
                 ? 'Identical'
-                : `${changedLetters.length} glyphs differ`}
+                : `${changedLetters.length} ${changedLetters.length === 1 ? 'glyph differs' : 'glyphs differ'}`}
           </Badge>
         </div>
 
@@ -908,24 +917,27 @@
         <!-- Saved Version Pills -->
         <div class="mb-3 flex flex-wrap gap-1.5">
           {#each snapshots as snap}
-            <div class="flex items-center gap-1.5 rounded-ui border border-line bg-canvas px-2 py-1 text-[11px]">
+            <div class="flex items-center gap-2 rounded-ui border border-line bg-canvas py-0.5 pl-2.5 pr-0.5 text-xs">
+              <span class="font-medium text-ink-soft">
+                {snap.name}
+                <span class="text-ink-faint">({snap.cols || 5}×{snap.rows || 7})</span>
+              </span>
               <button
                 type="button"
                 on:click={() => loadSnapshot(snap)}
-                class="font-medium text-ink-soft hover:text-ink"
-                title="Load into editor"
+                class="min-h-7 rounded-ui px-2 font-semibold uppercase tracking-wider text-ink hover:bg-surface max-sm:min-h-9"
+                aria-label="Load {snap.name} into the editor"
               >
-                {snap.name}
-                <span class="text-[11px] text-ink-faint">({snap.cols || 5}×{snap.rows || 7})</span>
+                Load
               </button>
               {#if !snap.builtIn}
                 <button
                   type="button"
                   on:click={() => deleteSnapshot(snap.id)}
-                  class="text-ink-faint hover:text-danger-text"
+                  class="flex min-h-7 items-center rounded-ui px-1.5 text-ink-faint hover:text-danger-text max-sm:min-h-9"
                   aria-label="Delete snapshot {snap.name}"
                 >
-                  <Trash2 class="h-3 w-3" />
+                  <Trash2 class="h-3.5 w-3.5" />
                 </button>
               {/if}
             </div>
@@ -942,7 +954,7 @@
         <div class="grid grid-cols-1 rounded-ui bg-canvas md:grid-cols-[auto_1fr]">
           <div class="border-b border-line p-3 md:border-b-0 md:border-r">
             <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-ink-faint">
-              <span>Diff '{glyphName(activeChar)}'</span>
+              <span>Diff '<span class="normal-case">{glyphName(activeChar)}</span>'</span>
               <span>
                 <span class="text-success-text">+{activeDiff.added}</span>
                 /
@@ -961,19 +973,23 @@
                         : cell === 'added'
                           ? 'bg-success'
                           : cell === 'removed'
-                            ? 'bg-danger'
+                            ? 'bg-transparent ring-1 ring-inset ring-danger'
                             : 'bg-surface'}"
                     ></div>
                   {/each}
                 {/each}
               </div>
+            <div class="mt-2 flex items-center gap-3 text-xs text-ink-faint">
+              <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-[1px] bg-success"></span>added</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-[1px] ring-1 ring-inset ring-danger"></span>removed</span>
+            </div>
           </div>
 
           <div class="min-w-0 p-3">
 
             <div class="space-y-2">
               <div>
-                <div class="mb-1 text-[11px] uppercase tracking-wider text-ink-faint">A: {snapA.name} ({snapA.cols}×{snapA.rows}){snapAcmp.rescaled ? ` · diff rescaled to ${snapB.cols}×${snapB.rows}` : ''}</div>
+                <div class="mb-1 text-xs text-ink-faint">A · {snapA.name} ({snapA.cols}×{snapA.rows}){snapAcmp.rescaled ? `, diff rescaled to ${snapB.cols}×${snapB.rows}` : ''}</div>
                 <GlyphPreview
                   text={previewText}
                   font={snapA.font}
@@ -984,7 +1000,7 @@
                 />
               </div>
               <div class="border-t border-line pt-2">
-                <div class="mb-1 text-[11px] uppercase tracking-wider text-ink-faint">B: {snapB.name} ({snapB.cols}×{snapB.rows})</div>
+                <div class="mb-1 text-xs text-ink-faint">B · {snapB.name} ({snapB.cols}×{snapB.rows})</div>
                 <GlyphPreview
                   text={previewText}
                   font={snapB.font}
@@ -1037,7 +1053,7 @@
             <div class="w-full sm:w-64">
               <SegmentedControl options={cLayoutOptions} bind:value={cLayout} label="C byte layout" size="sm" full />
             </div>
-            <span class="basis-full text-[11px] text-ink-faint">Includes Unicode code point, CP1251 and advance-width tables plus index lookup helpers.</span>
+            <span class="basis-full text-xs text-ink-faint">Includes Unicode code point, CP1251 and advance-width tables plus index lookup helpers.</span>
           </div>
         {/if}
                 <pre class="max-h-56 overflow-auto rounded-ui bg-canvas p-3 text-[11px] leading-relaxed text-ink-soft">{exportOutput}</pre>
@@ -1045,5 +1061,6 @@
     </section>
   </main>
 
+  <p class="sr-only" aria-live="polite">Editing glyph {glyphName(activeChar)}</p>
   <Toaster />
 </div>

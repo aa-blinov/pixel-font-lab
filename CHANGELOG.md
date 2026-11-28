@@ -33,6 +33,14 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Uppercase styling no longer turns lowercase glyphs into capitals in headings and labels (`Glyph 'ж'`, snapshot names keep their case).
+- Snapshot pills have an explicit `Load` action; loading keeps the previous draft as the version for its grid size.
+- `Save Snapshot` keeps B on the live draft and sets A to the new snapshot, so the diff keeps reacting while you paint.
+- Onion-skin cells get a visible warning border (the `/60` alpha variant was never generated for the CSS-variable colour).
+- Pasting a glyph between grid sizes rescales it instead of refusing or misaligning.
+- Diff and changed glyphs no longer rely on colour alone: removed pixels are hollow, a legend explains both, changed picker cells get a corner dot and an accessible "changed" label.
+- Active glyph is announced to screen readers; mobile pills and snapshot actions meet touch-target size; helper captions use 12px.
+- Default snapshot names no longer repeat the grid size; badge reads "1 glyph differs".
 - Per-grid copies persist with the draft and live in undo history: reloading or loading a snapshot no longer loses other grid versions.
 - Compare and onion skin work on every grid: Base A is rescaled to the size it is compared at.
 - `Delete` / `Backspace` clear the glyph only when the pixel grid has focus.
