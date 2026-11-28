@@ -430,9 +430,11 @@ export function glyphToColumnBytes(rows, cols = COLS, totalRows = ROWS) {
  * layout: 'rows' (one integer per row, MSB = left pixel) or 'columns' (page-major bytes for SSD1306-style displays).
  */
 export function exportCHeader(font, cols = COLS, totalRows = ROWS, options = {}) {
-  const { layout = 'rows', symbolPrefix = 'PIXEL_FONT_LAB' } = typeof options === 'string' ? { symbolPrefix: options } : options;
+  const opts = typeof options === 'string' ? { symbolPrefix: options } : options;
+  const { layout = 'rows', chars = ALL_CHARS } = opts;
+  const symbolPrefix = sanitizeSymbolPrefix(opts.symbolPrefix);
   const fn = symbolPrefix.toLowerCase();
-  const count = ALL_CHARS.length;
+  const count = chars.length;
   const guard = `${symbolPrefix}_${cols}X${totalRows}_H`;
   const columnMajor = layout === 'columns';
   const bytesPerGlyph = columnMajor ? cols * Math.ceil(totalRows / 8) : totalRows;
@@ -456,7 +458,7 @@ export function exportCHeader(font, cols = COLS, totalRows = ROWS, options = {})
     `static const ${cType} ${symbolPrefix}_GLYPHS[${count}][${bytesPerGlyph}] = {`
   ];
 
-  for (const ch of ALL_CHARS) {
+  for (const ch of chars) {
     const rows = font[ch] || emptyGlyph(totalRows);
     const values = columnMajor ? glyphToColumnBytes(rows, cols, totalRows) : rows;
     const list = values.map((v) => hexByte(v, hexDigits)).join(', ');
@@ -473,17 +475,17 @@ export function exportCHeader(font, cols = COLS, totalRows = ROWS, options = {})
 
   lines.push(`/* Unicode code point of each glyph, same order as ${symbolPrefix}_GLYPHS. */`);
   lines.push(`static const uint16_t ${symbolPrefix}_CODEPOINTS[${count}] = {`);
-  lines.push(...chunked(ALL_CHARS.map((ch) => hexByte(ch.charCodeAt(0), 4)), 12));
+  lines.push(...chunked(chars.map((ch) => hexByte(ch.charCodeAt(0), 4)), 12));
   lines.push('};', '');
 
   lines.push('/* Windows-1251 byte of each glyph, for 8-bit LCD / firmware text. */');
   lines.push(`static const uint8_t ${symbolPrefix}_CP1251[${count}] = {`);
-  lines.push(...chunked(ALL_CHARS.map((ch) => hexByte(toCp1251(ch))), 16));
+  lines.push(...chunked(chars.map((ch) => hexByte(toCp1251(ch))), 16));
   lines.push('};', '');
 
   lines.push('/* Advance width in pixels (glyph ink + 1px spacing) for proportional rendering. */');
   lines.push(`static const uint8_t ${symbolPrefix}_WIDTHS[${count}] = {`);
-  lines.push(...chunked(ALL_CHARS.map((ch) => String(computeGlyphBounds(font[ch] || emptyGlyph(totalRows), cols).advanceWidth)), 24));
+  lines.push(...chunked(chars.map((ch) => String(computeGlyphBounds(font[ch] || emptyGlyph(totalRows), cols).advanceWidth)), 24));
   lines.push('};', '');
 
   lines.push('/* Glyph index for a Unicode code point, or -1 if the font has no such glyph. */');
@@ -506,7 +508,7 @@ export function exportCHeader(font, cols = COLS, totalRows = ROWS, options = {})
   return lines.join('\n');
 }
 
-export function exportBdf(font, cols = COLS, totalRows = ROWS, fontName = 'PixelFontLab', proportional = false) {
+export function exportBdf(font, cols = COLS, totalRows = ROWS, fontName = 'PixelFontLab', proportional = false, chars = ALL_CHARS) {
   const lines = [
     'STARTFONT 2.1',
     `FONT -PixelFontLab-${fontName}-Medium-R-Normal--${totalRows}-${totalRows * 10}-75-75-C-${cols * 10}-ISO10646-1`,
@@ -516,13 +518,13 @@ export function exportBdf(font, cols = COLS, totalRows = ROWS, fontName = 'Pixel
     `FONT_ASCENT ${totalRows}`,
     'FONT_DESCENT 0',
     'ENDPROPERTIES',
-    `CHARS ${ALL_CHARS.length}`
+    `CHARS ${chars.length}`
   ];
 
   const byteAlignedDigits = Math.ceil(cols / 8) * 2;
   const shiftRightToByte = Math.ceil(cols / 8) * 8 - cols;
 
-  for (const ch of ALL_CHARS) {
+  for (const ch of chars) {
     const rows = font[ch] || emptyGlyph(totalRows);
     const code = ch.charCodeAt(0);
     const adv = proportional ? computeGlyphBounds(rows, cols).advanceWidth : cols;
@@ -543,15 +545,15 @@ export function exportBdf(font, cols = COLS, totalRows = ROWS, fontName = 'Pixel
   return lines.join('\n');
 }
 
-export function exportSvgSheet(font, cols = COLS, totalRows = ROWS, proportional = false) {
+export function exportSvgSheet(font, cols = COLS, totalRows = ROWS, proportional = false, chars = ALL_CHARS) {
   const perRow = 13;
   const cellW = cols + 3;
   const cellH = totalRows + 3;
-  const totalGridRows = Math.ceil(ALL_CHARS.length / perRow);
+  const totalGridRows = Math.ceil(chars.length / perRow);
   const svgW = perRow * cellW + 2;
   const svgH = totalGridRows * cellH + 2;
 
-  const groups = ALL_CHARS.map((ch, idx) => {
+  const groups = chars.map((ch, idx) => {
     const gx = (idx % perRow) * cellW + 2;
     const gy = Math.floor(idx / perRow) * cellH + 2;
     const rows = font[ch] || emptyGlyph(totalRows);
@@ -573,4 +575,151 @@ export function exportSvgSheet(font, cols = COLS, totalRows = ROWS, proportional
     ...groups,
     '</svg>'
   ].join('\n');
+}
+
+/** C identifier prefix: uppercase letters, digits and underscores, never starting with a digit. */
+export function sanitizeSymbolPrefix(value) {
+  const cleaned = String(value || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!cleaned) return 'PIXEL_FONT_LAB';
+  return /^[0-9]/.test(cleaned) ? `F_${cleaned}` : cleaned;
+}
+
+/** Characters to export, in canonical font order, for the chosen charset group ids. */
+export function charsForGroups(groupIds) {
+  const wanted = new Set();
+  for (const g of CHARSET_GROUPS) if (groupIds.includes(g.id)) g.chars.forEach((c) => wanted.add(c));
+  return ALL_CHARS.filter((c) => wanted.has(c));
+}
+
+function presetFor(cols, rows) {
+  return GRID_PRESETS.find((g) => g.cols === cols && g.rows === rows) || null;
+}
+
+function sizeError(cols, rows) {
+  const sizes = GRID_PRESETS.map((g) => `${g.cols}×${g.rows}`).join(', ');
+  return new Error(`Size ${cols}×${rows} is not supported. Use one of: ${sizes}.`);
+}
+
+/** Parse a compact JSON glyph map exported in Hex, Int or Bin form. */
+function parseGlyphMap(map) {
+  const entries = Object.entries(map).filter(([, v]) => Array.isArray(v));
+  if (entries.length === 0) throw new Error('No glyphs found in this JSON file.');
+  const rows = entries[0][1].length;
+  let cols = 0;
+  const decoded = {};
+  for (const [ch, list] of entries) {
+    if (list.length !== rows) throw new Error(`Glyph '${ch}' has ${list.length} rows, expected ${rows}.`);
+    decoded[ch] = list.map((v) => {
+      if (typeof v === 'number') return v;
+      const str = String(v).trim();
+      if (/^[01]+$/.test(str) && str.length > 1) {
+        cols = Math.max(cols, str.length);
+        return parseInt(str, 2);
+      }
+      const n = Number(str);
+      if (!Number.isFinite(n)) throw new Error(`Glyph '${ch}' has an unreadable row value "${str}".`);
+      return n;
+    });
+  }
+  if (!cols) {
+    const maxValue = Math.max(0, ...Object.values(decoded).flat());
+    const bits = maxValue ? Math.floor(Math.log2(maxValue)) + 1 : 1;
+    const fit = GRID_PRESETS.filter((g) => g.rows === rows && g.cols >= bits).sort((a, b) => a.cols - b.cols)[0];
+    if (!fit) throw sizeError(bits, rows);
+    cols = fit.cols;
+  }
+  const preset = presetFor(cols, rows);
+  if (!preset) throw sizeError(cols, rows);
+  const font = {};
+  let count = 0;
+  for (const ch of ALL_CHARS) {
+    if (decoded[ch]) {
+      font[ch] = decoded[ch];
+      count += 1;
+    }
+  }
+  return { kind: 'glyphs', cols, rows, font: cloneFont(font, rows), present: Object.keys(font), count, skipped: entries.length - count };
+}
+
+/** Parse a BDF font whose bounding box matches one of the supported grids. */
+function parseBdf(text) {
+  const lines = text.split(/\r?\n/);
+  const fbb = lines.find((l) => l.startsWith('FONTBOUNDINGBOX'));
+  if (!fbb) throw new Error('This BDF file has no FONTBOUNDINGBOX.');
+  const [fw, fh, fx, fy] = fbb.split(/\s+/).slice(1).map(Number);
+  if (!presetFor(fw, fh)) throw sizeError(fw, fh);
+  const font = {};
+  let count = 0;
+  let skipped = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!lines[i].startsWith('STARTCHAR')) continue;
+    let code = -1;
+    let bbx = [fw, fh, fx, fy];
+    let j = i + 1;
+    for (; j < lines.length && lines[j] !== 'BITMAP'; j += 1) {
+      if (lines[j].startsWith('ENCODING')) code = Number(lines[j].split(/\s+/)[1]);
+      if (lines[j].startsWith('BBX')) bbx = lines[j].split(/\s+/).slice(1).map(Number);
+    }
+    const [w, h, bx, by] = bbx;
+    const bitmap = [];
+    for (j += 1; j < lines.length && lines[j] !== 'ENDCHAR'; j += 1) bitmap.push(lines[j].trim());
+    i = j;
+    const ch = code >= 0 ? String.fromCharCode(code) : '';
+    if (!ALL_CHARS.includes(ch)) {
+      skipped += 1;
+      continue;
+    }
+    const totalBits = bitmap[0] ? bitmap[0].length * 4 : 8;
+    const top = fh + fy - (h + by);
+    const left = bx - fx;
+    let rows = emptyGlyph(fh);
+    bitmap.forEach((hex, r) => {
+      const value = parseInt(hex, 16) || 0;
+      for (let x = 0; x < w; x += 1) {
+        if ((value >> (totalBits - 1 - x)) & 1) rows = setPixel(rows, left + x, top + r, true, fw);
+      }
+    });
+    font[ch] = rows;
+    count += 1;
+  }
+  if (count === 0) throw new Error('No supported characters found in this BDF file.');
+  return { kind: 'glyphs', cols: fw, rows: fh, font: cloneFont(font, fh), present: Object.keys(font), count, skipped };
+}
+
+/** Whole-project backup: working draft, per-grid versions and saved snapshots. */
+export function exportProject({ cols, rows, font, others = {}, snapshots = [] }) {
+  return JSON.stringify({ pixelFontLab: 1, draft: { cols, rows, font, others }, snapshots: snapshots.filter((s) => !s.builtIn) }, null, 2);
+}
+
+/**
+ * Read an imported file: a project backup, a compact JSON glyph map (Hex / Int / Bin), or a BDF font.
+ * Throws an Error with a user-facing message when the file cannot be used.
+ */
+export function parseFontImport(text, fileName = '') {
+  const trimmed = text.trim();
+  if (/\.bdf$/i.test(fileName) || trimmed.startsWith('STARTFONT')) return parseBdf(trimmed);
+  let data;
+  try {
+    data = JSON.parse(trimmed);
+  } catch {
+    throw new Error('Unrecognized file. Import a Pixel Font Lab JSON, project backup, or BDF font.');
+  }
+  if (data && data.pixelFontLab && data.draft) {
+    const { cols, rows } = data.draft;
+    if (!presetFor(cols, rows)) throw sizeError(cols, rows);
+    const others = {};
+    for (const g of GRID_PRESETS) {
+      const key = `${g.cols}x${g.rows}`;
+      if (data.draft.others?.[key]) others[key] = cloneFont(data.draft.others[key], g.rows);
+    }
+    const snapshots = (Array.isArray(data.snapshots) ? data.snapshots : [])
+      .filter((sn) => sn && sn.font && presetFor(sn.cols, sn.rows))
+      .map((sn) => ({ name: String(sn.name || 'Imported'), cols: sn.cols, rows: sn.rows, font: cloneFont(sn.font, sn.rows) }));
+    return { kind: 'project', cols, rows, font: cloneFont(data.draft.font, rows), others, snapshots, count: ALL_CHARS.length, skipped: 0 };
+  }
+  if (data && typeof data === 'object' && !Array.isArray(data)) return parseGlyphMap(data);
+  throw new Error('Unrecognized file. Import a Pixel Font Lab JSON, project backup, or BDF font.');
 }

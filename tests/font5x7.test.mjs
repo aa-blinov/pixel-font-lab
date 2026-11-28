@@ -25,6 +25,10 @@ import {
   exportCHeader,
   glyphToColumnBytes,
   toCp1251,
+  charsForGroups,
+  exportProject,
+  parseFontImport,
+  sanitizeSymbolPrefix,
   exportBdf,
   exportSvgSheet
 } from '../src/lib/font5x7.js';
@@ -156,3 +160,41 @@ assert.ok(svg.includes('data-advance='));
 assert.ok(svg.endsWith('</svg>'));
 
 console.log('All pixel-font-lab tests passed!');
+
+// Subsets, prefixes and import round-trips
+const cyrDigits = charsForGroups(['cyr-upper', 'cyr-lower', 'digits']);
+assert.equal(cyrDigits.length, 76);
+assert.equal(cyrDigits[0], '0');
+const subsetHeader = exportCHeader(CLASSIC_FONT, 5, 7, { chars: cyrDigits, symbolPrefix: 'oled font' });
+assert.ok(subsetHeader.includes('static const uint8_t OLED_FONT_GLYPHS[76][7]'));
+assert.ok(subsetHeader.includes('static inline int oled_font_index(uint16_t codepoint)'));
+assert.equal(sanitizeSymbolPrefix('8bit-font'), 'F_8BIT_FONT');
+assert.equal(sanitizeSymbolPrefix(''), 'PIXEL_FONT_LAB');
+assert.ok(exportBdf(CLASSIC_FONT, 5, 7, 'X', false, cyrDigits).includes('CHARS 76'));
+
+for (const fmt of ['hex', 'int', 'bin']) {
+  const back = parseFontImport(exportCompactJson(CLASSIC_FONT, fmt, 5, 7));
+  assert.equal(back.cols, 5, fmt);
+  assert.equal(back.rows, 7, fmt);
+  assert.deepEqual(back.font['Ж'], CLASSIC_FONT['Ж'], fmt);
+  assert.equal(back.count, 143, fmt);
+}
+const scaledBack = parseFontImport(exportCompactJson(scaled16, 'hex', 16, 16));
+assert.equal(scaledBack.cols, 16);
+assert.deepEqual(scaledBack.font.A, scaled16.A);
+
+const bdfBack = parseFontImport(exportBdf(CLASSIC_FONT, 5, 7, 'X', true), 'font.bdf');
+assert.equal(bdfBack.cols, 5);
+assert.deepEqual(bdfBack.font['я'], CLASSIC_FONT['я']);
+assert.deepEqual(bdfBack.font.A, CLASSIC_FONT.A);
+
+const project = parseFontImport(exportProject({ cols: 5, rows: 7, font: CLASSIC_FONT, others: { '16x16': scaled16 }, snapshots: [{ name: 'v2', cols: 5, rows: 7, font: CLASSIC_FONT }] }));
+assert.equal(project.kind, 'project');
+assert.equal(project.snapshots.length, 1);
+assert.deepEqual(project.others['16x16'].A, scaled16.A);
+
+assert.throws(() => parseFontImport('{"A":[1,2,3]}'), /not supported/);
+assert.throws(() => parseFontImport('hello'), /Unrecognized file/);
+
+console.log('Import/export round-trips passed.');
+

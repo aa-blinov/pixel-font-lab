@@ -20,6 +20,12 @@ All notable changes to this project will be documented in this file.
 - C header export: Unicode code point, Windows-1251 and advance-width tables, `pixel_font_lab_index()` / `pixel_font_lab_index_cp1251()` lookups, and an `SSD1306 cols` byte layout (page-major column bytes, bit 0 = top row).
 - Space glyph (`U+0020`), shown as `␣` in the picker; the font now has 143 glyphs.
 
+- `Import` reads Pixel Font Lab JSON (Hex / Int / Bin), BDF fonts and project backups; a partial font at the current size merges into the draft; errors explain what is wrong.
+- `Backup` downloads a project file with the draft, every grid version and all snapshots.
+- Export only the charsets you need (`Include` toggles); counts, C tables, BDF and SVG follow the subset.
+- Configurable C symbol prefix (sanitized to a valid identifier) for array and helper names.
+- `Help` panel explains onion skin, Base/Target, grid dots, nibs, spacing, byte layouts and import, next to the keyboard list; it works on touch and receives focus when opened.
+- On/off toggles (Onion skin, Zoom, Proportional, Include) share one style with a checkbox square, distinct from pick-one choices.
 - Glyph picker cells show your own bitmaps (empty glyphs show a faint letter), so unfinished glyphs are visible at a glance.
 - Explicit `Spacing` (Monospace / Proportional) control for BDF and SVG export, synced with the Specimen toggle.
 - Dot on grid presets that already hold a version of your font.

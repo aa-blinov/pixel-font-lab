@@ -27,6 +27,7 @@ Runs completely client-side in desktop and mobile browsers, persisting named sna
 - Provides per-glyph transforms (`Shift`, `Flip H`, `Invert`, `Clear`, `Reset`).
 - Compares any two states (`Working Draft (live)` or saved snapshots) with pixel-level `+added` / `-removed` diffing and side-by-side live text preview.
 - Exports compact JSON (`Hex`, `Int`, `Bin`), C header (row-major or SSD1306 column-major, with code point / CP1251 / width tables), BDF, and SVG sprite sheets.
+- Imports Pixel Font Lab JSON, BDF fonts and project backups; exports any subset of charsets with a configurable C symbol prefix.
 - Does not require accounts, servers, or external fonts.
 
 ## Brand Commitments

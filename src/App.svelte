@@ -9,15 +9,16 @@
     Copy,
     Download,
     GitCompare,
-    Keyboard,
-    Layers,
-    ZoomIn,
+    HelpCircle,
+    Upload,
     Moon,
     Plus,
     Sun,
     Trash2
   } from 'lucide-svelte';
+  import { tick } from 'svelte';
   import GlyphPreview from './lib/GlyphPreview.svelte';
+  import Toggle from './lib/Toggle.svelte';
   import {
     ALL_CHARS,
     BRUSH_PRESETS,
@@ -26,8 +27,12 @@
     COLS,
     GRID_PRESETS,
     ROWS,
+    charsForGroups,
     cloneFont,
     createCalligraphicPreset,
+    exportProject,
+    parseFontImport,
+    sanitizeSymbolPrefix,
     diffGlyphs,
     emptyGlyph,
     exportBdf,
@@ -120,6 +125,20 @@
   let pixelGridEl;
   let zoomed = false;
   let showKeys = false;
+  let helpHeadingEl;
+  let importInputEl;
+  let exportGroups = CHARSET_GROUPS.map((g) => g.id);
+  let symbolPrefixInput = 'PIXEL_FONT_LAB';
+
+  const CONCEPTS = [
+    ['Onion skin', 'Faint orange dots show where Base (A) has pixels, so you can trace or compare while painting.'],
+    ['Base (A) / Target (B)', 'Compare compares A against B. B is usually your live draft; A is a saved snapshot, rescaled if its grid differs.'],
+    ['Dot on a grid size', 'You already have a version of the font at that size. Switching back restores it exactly.'],
+    ['Nibs', 'Brush shapes: 1px, flat or slanted calligraphy nibs, and a 2×2 block.'],
+    ['Spacing', 'Monospace gives every glyph the full cell width; Proportional trims each glyph to its ink + 1px.'],
+    ['Byte layout (C)', 'Rows: one integer per row, MSB = left pixel. SSD1306 cols: one byte per column per 8-row page, bit 0 = top.'],
+    ['Import / Backup', 'Import reads Pixel Font Lab JSON, BDF fonts and project backups. Backup saves the draft, every grid version and your snapshots.']
+  ];
   let cLayout = 'rows';
   const spacingOptions = [
     { value: 'mono', label: 'Monospace' },
@@ -140,7 +159,7 @@
     ['Delete / Backspace', 'Clear the glyph (when the grid has focus)'],
     ['Cmd/Ctrl + Z', 'Undo'],
     ['Cmd/Ctrl + Shift + Z', 'Redo'],
-    ['Esc', 'Close this panel']
+    ['Esc', 'Close help']
   ];
 
   function glyphIsEmpty(rows) {
@@ -192,14 +211,90 @@
   $: if (focusX >= gridCols) focusX = gridCols - 1;
   $: if (focusY >= gridRows) focusY = gridRows - 1;
 
+  $: exportChars = charsForGroups(exportGroups);
+  $: symbolPrefix = sanitizeSymbolPrefix(symbolPrefixInput);
   $: exportOutput =
     exportFormat === 'c'
-      ? exportCHeader(workingFont, gridCols, gridRows, { layout: cLayout })
+      ? exportCHeader(workingFont, gridCols, gridRows, { layout: cLayout, chars: exportChars, symbolPrefix })
       : exportFormat === 'bdf'
-        ? exportBdf(workingFont, gridCols, gridRows, 'PixelFontLab', proportionalPreview)
+        ? exportBdf(workingFont, gridCols, gridRows, 'PixelFontLab', proportionalPreview, exportChars)
         : exportFormat === 'svg'
-          ? exportSvgSheet(workingFont, gridCols, gridRows, proportionalPreview)
-          : exportCompactJson(workingFont, exportFormat, gridCols, gridRows);
+          ? exportSvgSheet(workingFont, gridCols, gridRows, proportionalPreview, exportChars)
+          : exportCompactJson(workingFont, exportFormat, gridCols, gridRows, exportChars);
+
+  function toggleExportGroup(id) {
+    if (exportGroups.includes(id)) {
+      if (exportGroups.length === 1) return;
+      exportGroups = exportGroups.filter((g) => g !== id);
+    } else {
+      exportGroups = CHARSET_GROUPS.map((g) => g.id).filter((g) => g === id || exportGroups.includes(g));
+    }
+  }
+
+  async function toggleHelp() {
+    showKeys = !showKeys;
+    if (showKeys) {
+      await tick();
+      helpHeadingEl?.focus();
+    }
+  }
+
+  function downloadText(text, fileName, mime) {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function downloadBackup() {
+    const others = { ...fontsByGrid, [gridKey(gridCols, gridRows)]: workingFont };
+    downloadText(exportProject({ cols: gridCols, rows: gridRows, font: workingFont, others, snapshots }), 'pixel-font-lab-project.json', 'application/json');
+    toast({ title: 'Project backup downloaded', description: 'Draft, every grid version and your snapshots.', duration: 2000 });
+  }
+
+  async function handleImportFile(event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    let result;
+    try {
+      result = parseFontImport(await file.text(), file.name);
+    } catch (err) {
+      toast({ title: `Couldn't import ${file.name}`, description: err.message, tone: 'danger', duration: 6000 });
+      return;
+    }
+    pushHistory();
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+    const extra = result.skipped ? `, ${plural(result.skipped, 'unsupported character')} skipped` : '';
+    const partial = result.kind === 'glyphs' && result.present.length < ALL_CHARS.length;
+    if (partial && result.cols === gridCols && result.rows === gridRows) {
+      // A partial font at the current size updates only the glyphs it contains
+      const merged = { ...workingFont };
+      for (const ch of result.present) merged[ch] = result.font[ch];
+      workingFont = merged;
+      toast({ title: `Merged ${plural(result.count, 'glyph')} into your draft`, description: `From ${file.name}${extra}. Undo reverts it.`, tone: 'success', duration: 3000 });
+      return;
+    }
+    const prevKey = gridKey(gridCols, gridRows);
+    const prevFont = cloneFont(workingFont, gridRows);
+    gridCols = result.cols;
+    gridRows = result.rows;
+    workingFont = result.font;
+    if (result.kind === 'project') {
+      fontsByGrid = result.others;
+      const stamp = Date.now();
+      const added = result.snapshots.map((sn, i) => ({ ...sn, id: `snap_${stamp}_${i}`, builtIn: false }));
+      if (added.length) persistSnapshots([...snapshots, ...added]);
+      toast({ title: `Imported project from ${file.name}`, description: `${plural(added.length, 'snapshot')} added. Undo restores your previous draft.`, tone: 'success', duration: 3000 });
+    } else {
+      const { [gridKey(result.cols, result.rows)]: _replaced, ...rest } = { ...fontsByGrid, [prevKey]: prevFont };
+      fontsByGrid = rest;
+      toast({ title: `Imported ${plural(result.count, 'glyph')} (${result.cols}×${result.rows})`, description: `From ${file.name}${extra}. Undo restores your previous draft.`, tone: 'success', duration: 3000 });
+    }
+  }
 
   $: compareOptions = [
     { value: '__working__', label: `Working Draft (live, ${gridCols}×${gridRows})` },
@@ -503,13 +598,7 @@
   function downloadExport() {
     const ext = exportFormat === 'c' ? 'h' : exportFormat === 'bdf' ? 'bdf' : exportFormat === 'svg' ? 'svg' : 'json';
     const mime = exportFormat === 'svg' ? 'image/svg+xml' : exportFormat === 'c' || exportFormat === 'bdf' ? 'text/plain' : 'application/json';
-    const blob = new Blob([exportOutput], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pixel-font-lab-${gridCols}x${gridRows}.${ext}`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadText(exportOutput, `${symbolPrefix.toLowerCase().replace(/_/g, '-')}-${gridCols}x${gridRows}.${ext}`, mime);
     toast({ title: `Downloaded .${ext}`, duration: 1500 });
   }
 
@@ -587,13 +676,13 @@
           variant="secondary"
           size="sm"
           class="px-2"
-          on:click={() => (showKeys = !showKeys)}
+          on:click={toggleHelp}
           aria-expanded={showKeys}
           aria-controls="shortcut-panel"
-          title="Keyboard shortcuts"
+          title="Help and keyboard shortcuts"
         >
-          <Keyboard class="h-3.5 w-3.5" />
-          <span>Keys</span>
+          <HelpCircle class="h-3.5 w-3.5" />
+          <span>Help</span>
         </Button>
         <Button variant="secondary" size="sm" class="px-2" on:click={toggleMode} aria-label="Toggle color mode" title="Toggle light / dark">
           {#if mode === 'light'}
@@ -605,15 +694,29 @@
       </div>
     </div>
     {#if showKeys}
-      <div id="shortcut-panel" class="mx-auto mt-2.5 max-w-6xl border-t border-line pt-2.5">
-        <dl class="grid grid-cols-1 gap-x-10 gap-y-1.5 text-xs md:grid-cols-2">
-          {#each SHORTCUTS as [keys, action]}
-            <div class="flex items-baseline gap-3">
-              <dt class="w-44 shrink-0 font-semibold text-ink">{keys}</dt>
-              <dd class="text-ink-soft">{action}</dd>
-            </div>
-          {/each}
-        </dl>
+      <div id="shortcut-panel" class="mx-auto mt-2.5 grid max-w-6xl grid-cols-1 gap-x-10 gap-y-4 border-t border-line pt-3 lg:grid-cols-2">
+        <section aria-labelledby="help-concepts">
+          <h2 id="help-concepts" tabindex="-1" bind:this={helpHeadingEl} class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink">How it works</h2>
+          <dl class="space-y-2 text-xs">
+            {#each CONCEPTS as [term, meaning]}
+              <div>
+                <dt class="font-semibold text-ink">{term}</dt>
+                <dd class="text-ink-soft">{meaning}</dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
+        <section aria-labelledby="help-keys">
+          <h2 id="help-keys" class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink">Keyboard</h2>
+          <dl class="space-y-1.5 text-xs">
+            {#each SHORTCUTS as [keys, action]}
+              <div class="flex items-baseline gap-3">
+                <dt class="w-40 shrink-0 font-semibold text-ink">{keys}</dt>
+                <dd class="text-ink-soft">{action}</dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
       </div>
     {/if}
   </header>
@@ -628,31 +731,9 @@
           </h2>
           <div class="flex items-center gap-1.5">
           {#if canZoom}
-            <button
-              type="button"
-              on:click={() => (zoomed = !zoomed)}
-              aria-pressed={zoomed}
-              title="Bigger cells: swipe to scroll, tap to toggle a pixel"
-              class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 max-sm:py-2 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {zoomed
-                ? 'border-ink bg-canvas text-ink'
-                : 'border-line text-ink-faint hover:text-ink'}"
-            >
-              <ZoomIn class="h-3 w-3" />
-              <span>Zoom</span>
-            </button>
+            <Toggle pressed={zoomed} on:click={() => (zoomed = !zoomed)} title="Bigger cells: swipe to scroll, tap to toggle a pixel">Zoom</Toggle>
           {/if}
-          <button
-            type="button"
-            on:click={() => (showOnionSkin = !showOnionSkin)}
-            class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 max-sm:py-2 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {showOnionSkin
-              ? 'border-ink bg-canvas text-ink'
-              : 'border-line text-ink-faint hover:text-ink'}"
-            title="Show Base (A) ghost overlay inside editor cells"
-            aria-pressed={showOnionSkin}
-          >
-            <Layers class="h-3 w-3" />
-            <span>Onion A</span>
-          </button>
+          <Toggle pressed={showOnionSkin} on:click={() => (showOnionSkin = !showOnionSkin)} title="Show Base (A) as faint dots inside the editor">Onion skin</Toggle>
           </div>
         </div>
 
@@ -846,17 +927,9 @@
           <div class="min-w-[160px] flex-1">
             <TextField label="Sample text" variant="boxed" size="sm" bind:value={previewText} />
           </div>
-          <button
-            type="button"
-            on:click={() => (spacing = proportionalPreview ? 'mono' : 'proportional')}
-            class="mb-0.5 rounded-ui border px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-fast {proportionalPreview
-              ? 'border-ink bg-canvas text-ink'
-              : 'border-line text-ink-faint hover:text-ink'}"
-            title="Proportional advance widths (also used by BDF and SVG export)"
-            aria-pressed={proportionalPreview}
-          >
-            Proportional
-          </button>
+          <div class="mb-1">
+            <Toggle pressed={proportionalPreview} on:click={() => (spacing = proportionalPreview ? 'mono' : 'proportional')} title="Proportional advance widths (also used by BDF and SVG export)">Proportional</Toggle>
+          </div>
         </div>
         <div class="mt-3 space-y-3 rounded-ui bg-canvas p-3">
           <GlyphPreview
@@ -912,6 +985,29 @@
             <Plus class="h-3.5 w-3.5" />
             <span>Save Snapshot</span>
           </Button>
+        </div>
+
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-ink-faint">Saved versions</span>
+          <div class="flex items-center">
+            <Button variant="secondary" size="sm" class="px-2" on:click={() => importInputEl?.click()} title="Import a Pixel Font Lab JSON, BDF font or project backup">
+              <Upload class="h-3.5 w-3.5" />
+              <span>Import</span>
+            </Button>
+            <Button variant="secondary" size="sm" class="px-2" on:click={downloadBackup} title="Download the draft, every grid version and your snapshots">
+              <Download class="h-3.5 w-3.5" />
+              <span>Backup</span>
+            </Button>
+            <input
+              bind:this={importInputEl}
+              type="file"
+              accept=".json,.bdf,application/json"
+              class="sr-only"
+              tabindex="-1"
+              aria-hidden="true"
+              on:change={handleImportFile}
+            />
+          </div>
         </div>
 
         <!-- Saved Version Pills -->
@@ -1019,7 +1115,7 @@
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
-            Export Font ({ALL_CHARS.length} glyphs, {gridCols}×{gridRows})
+            Export Font ({exportChars.length} glyphs, {gridCols}×{gridRows})
           </h2>
           <div class="flex items-center">
             <Button variant="secondary" size="sm" class="px-2" on:click={copyExport} title="Copy to clipboard">
@@ -1039,6 +1135,19 @@
         <div class="mb-2.5">
           <SegmentedControl options={formatOptions} bind:value={exportFormat} label="Export format" size="sm" full />
         </div>
+        <div class="mb-2.5 flex flex-wrap items-center gap-1.5">
+          <span class="mr-1 text-[11px] uppercase tracking-wider text-ink-faint">Include</span>
+          {#each CHARSET_GROUPS as group}
+            <Toggle
+              caps={false}
+              pressed={exportGroups.includes(group.id)}
+              on:click={() => toggleExportGroup(group.id)}
+              title={exportGroups.includes(group.id) && exportGroups.length === 1 ? 'At least one group is exported' : `Include ${group.label}`}
+            >
+              {group.label}
+            </Toggle>
+          {/each}
+        </div>
         {#if exportFormat === 'bdf' || exportFormat === 'svg'}
           <div class="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span class="text-[11px] uppercase tracking-wider text-ink-faint">Spacing</span>
@@ -1053,7 +1162,10 @@
             <div class="w-full sm:w-64">
               <SegmentedControl options={cLayoutOptions} bind:value={cLayout} label="C byte layout" size="sm" full />
             </div>
-            <span class="basis-full text-xs text-ink-faint">Includes Unicode code point, CP1251 and advance-width tables plus index lookup helpers.</span>
+            <div class="w-full sm:w-64">
+              <TextField label="Symbol prefix" variant="boxed" size="sm" bind:value={symbolPrefixInput} />
+            </div>
+            <span class="basis-full text-xs text-ink-faint">Arrays are named <code>{symbolPrefix}_GLYPHS</code>, <code>_CODEPOINTS</code>, <code>_CP1251</code>, <code>_WIDTHS</code>, with <code>{symbolPrefix.toLowerCase()}_index()</code> lookups.</span>
           </div>
         {/if}
                 <pre class="max-h-56 overflow-auto rounded-ui bg-canvas p-3 text-[11px] leading-relaxed text-ink-soft">{exportOutput}</pre>

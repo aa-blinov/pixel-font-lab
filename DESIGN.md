@@ -17,6 +17,7 @@ design_system: "@monos/ui"
 - **Top bar**: Brand mark and light/dark toggle only.
 - **Left / Primary column**: Interactive pixel grid (5x7 up to 16x16) with grid presets and nibs above, word-labelled history/move/edit tools directly below (thumb reach on phones), then the charset picker (`ABC`, `abc`, `АБВ`, `абв`, `0–9`, `Sym`) with changed-glyph indicators.
 - **Secondary column**: `Specimen` (live working-draft text and charset sheet), `Snapshot Compare` (save, A/B selection, one flat well holding the diff grid and side-by-side previews), and `Export` with `Copy` / `Download` beside the format picker.
+- **Controls**: Pick-one choices (grid size, nib, charset tab) change only their border; on/off toggles (`Toggle.svelte`: Onion skin, Zoom, Proportional, Include) add a leading checkbox square.
 - **Wells**: Editor, specimen, compare output, and export code sit on borderless `bg-canvas` wells inside `bg-surface` panels; never a bordered box inside a bordered box.
 
 ## Interaction Notes
