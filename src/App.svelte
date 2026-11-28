@@ -9,7 +9,9 @@
     Copy,
     Download,
     GitCompare,
+    Keyboard,
     Layers,
+    ZoomIn,
     Moon,
     Plus,
     Sun,
@@ -109,6 +111,30 @@
   let focusX = 0;
   let focusY = 0;
   let pixelGridEl;
+  let zoomed = false;
+  let showKeys = false;
+  let cLayout = 'rows';
+
+  const cLayoutOptions = [
+    { value: 'rows', label: 'Rows' },
+    { value: 'columns', label: 'SSD1306 cols' }
+  ];
+
+  const SHORTCUTS = [
+    ['Type a character', 'Jump to its glyph (Latin, Cyrillic, digits, symbols)'],
+    ['[  /  ]', 'Previous / next glyph in the tab'],
+    ['Arrow keys', 'Move focus inside the pixel grid'],
+    ['Enter / Space', 'Toggle the focused pixel'],
+    ['Shift + arrows', 'Move the whole glyph'],
+    ['Delete', 'Clear the glyph'],
+    ['Cmd/Ctrl + Z', 'Undo'],
+    ['Cmd/Ctrl + Shift + Z', 'Redo'],
+    ['Esc', 'Close this panel']
+  ];
+
+  function glyphName(ch) {
+    return ch === ' ' ? 'space' : ch;
+  }
   let activeCharsetId = 'upper';
   let activeChar = 'A';
   let previewText = 'Calligraphy 01!';
@@ -144,12 +170,14 @@
   $: activeCharset = CHARSET_GROUPS.find((g) => g.id === activeCharsetId) || CHARSET_GROUPS[0];
   $: activeRows = workingFont[activeChar] || emptyGlyph(gridRows);
   $: scheduleDraftSave(workingFont, gridCols, gridRows);
+  $: canZoom = gridCols > 8;
+  $: if (!canZoom) zoomed = false;
   $: if (focusX >= gridCols) focusX = gridCols - 1;
   $: if (focusY >= gridRows) focusY = gridRows - 1;
 
   $: exportOutput =
     exportFormat === 'c'
-      ? exportCHeader(workingFont, gridCols, gridRows)
+      ? exportCHeader(workingFont, gridCols, gridRows, { layout: cLayout })
       : exportFormat === 'bdf'
         ? exportBdf(workingFont, gridCols, gridRows, 'PixelFontLab', proportionalPreview)
         : exportFormat === 'svg'
@@ -181,7 +209,7 @@
   $: snapA = resolveSnapshot(compareAId, snapshots, workingFont, gridCols, gridRows);
   $: snapB = resolveSnapshot(compareBId, snapshots, workingFont, gridCols, gridRows);
   $: sameCompareDims = snapA.cols === snapB.cols && snapA.rows === snapB.rows;
-  $: changedLetters = sameCompareDims ? getChangedLetters(snapA.font, snapB.font, snapA.rows) : ALL_CHARS;
+  $: changedLetters = sameCompareDims ? getChangedLetters(snapA.font, snapB.font, snapA.rows) : [];
   $: activeDiff = sameCompareDims
     ? diffGlyphs(snapA.font[activeChar] || [], snapB.font[activeChar] || [], snapA.cols, snapA.rows)
     : { grid: [], added: 0, removed: 0, changed: 0 };
@@ -190,8 +218,7 @@
   function cellSizeClass(cols, rows) {
     if (cols <= 5 && rows <= 7) return 'h-9 w-9 sm:h-10 sm:w-10';
     if (cols <= 8 && rows <= 12) return 'h-6 w-6 sm:h-7 sm:w-7';
-    if (cols <= 12) return 'h-5 w-5 sm:h-[22px] sm:w-[22px]';
-    return 'h-[17px] w-[17px] sm:h-[19px] sm:w-[19px]';
+    return 'aspect-square w-full';
   }
 
   function diffCellSizeClass(cols) {
@@ -338,6 +365,16 @@
     }
   }
 
+  // Touch pointers stay captured by the first cell, so pointerenter never fires on the others;
+  // find the cell under the finger instead.
+  function handleGridPointerMove(event) {
+    if (!isPainting || event.pointerType === 'mouse') return;
+    const el = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-px]');
+    if (!el) return;
+    const [x, y] = el.dataset.px.split(',').map(Number);
+    continuePaint(x, y);
+  }
+
   function stopPaint() {
     isPainting = false;
     strokeSnapshotTaken = false;
@@ -430,6 +467,10 @@
   }
 
   function handleKeydown(event) {
+    if (event.key === 'Escape' && showKeys) {
+      showKeys = false;
+      return;
+    }
     const tag = event.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -463,7 +504,7 @@
     }
 
     // Type any supported character to jump straight to its glyph
-    if (!event.altKey && event.key !== '[' && event.key !== ']' && ALL_CHARS.includes(event.key)) {
+    if (!event.altKey && event.key !== ' ' && event.key !== '[' && event.key !== ']' && ALL_CHARS.includes(event.key)) {
       event.preventDefault();
       jumpToChar(event.key);
       return;
@@ -483,7 +524,7 @@
   }
 </script>
 
-<svelte:window on:pointerup={stopPaint} on:keydown={handleKeydown} />
+<svelte:window on:pointerup={stopPaint} on:pointercancel={stopPaint} on:keydown={handleKeydown} />
 
 <div class="flex min-h-screen flex-col bg-canvas font-mono text-ink">
   <header class="border-b border-line bg-canvas px-3 py-2.5 sm:px-5">
@@ -493,14 +534,40 @@
         <span class="hidden text-xs text-ink-faint md:inline">│ Bitmap &amp; Calligraphy Font Workbench</span>
       </div>
 
-      <Button variant="secondary" size="sm" on:click={toggleMode} aria-label="Toggle color mode" title="Toggle light / dark">
-        {#if mode === 'light'}
-          <Moon class="h-3.5 w-3.5" />
-        {:else}
-          <Sun class="h-3.5 w-3.5" />
-        {/if}
-      </Button>
+      <div class="flex items-center">
+        <Button
+          variant="secondary"
+          size="sm"
+          class="px-2"
+          on:click={() => (showKeys = !showKeys)}
+          aria-expanded={showKeys}
+          aria-controls="shortcut-panel"
+          title="Keyboard shortcuts"
+        >
+          <Keyboard class="h-3.5 w-3.5" />
+          <span>Keys</span>
+        </Button>
+        <Button variant="secondary" size="sm" class="px-2" on:click={toggleMode} aria-label="Toggle color mode" title="Toggle light / dark">
+          {#if mode === 'light'}
+            <Moon class="h-3.5 w-3.5" />
+          {:else}
+            <Sun class="h-3.5 w-3.5" />
+          {/if}
+        </Button>
+      </div>
     </div>
+    {#if showKeys}
+      <div id="shortcut-panel" class="mx-auto mt-2.5 max-w-6xl border-t border-line pt-2.5">
+        <dl class="grid grid-cols-1 gap-x-10 gap-y-1.5 text-xs md:grid-cols-2">
+          {#each SHORTCUTS as [keys, action]}
+            <div class="flex items-baseline gap-3">
+              <dt class="w-44 shrink-0 font-semibold text-ink">{keys}</dt>
+              <dd class="text-ink-soft">{action}</dd>
+            </div>
+          {/each}
+        </dl>
+      </div>
+    {/if}
   </header>
 
   <main class="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-5 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
@@ -509,8 +576,23 @@
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
-            Glyph '{activeChar}' ({gridCols}×{gridRows})
+            Glyph '{glyphName(activeChar)}' ({gridCols}×{gridRows})
           </h2>
+          <div class="flex items-center gap-1.5">
+          {#if canZoom}
+            <button
+              type="button"
+              on:click={() => (zoomed = !zoomed)}
+              aria-pressed={zoomed}
+              title="Bigger cells: swipe to scroll, tap to toggle a pixel"
+              class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {zoomed
+                ? 'border-ink bg-canvas text-ink'
+                : 'border-line text-ink-faint hover:text-ink'}"
+            >
+              <ZoomIn class="h-3 w-3" />
+              <span>Zoom</span>
+            </button>
+          {/if}
           <button
             type="button"
             on:click={() => (showOnionSkin = !showOnionSkin)}
@@ -523,6 +605,7 @@
             <Layers class="h-3 w-3" />
             <span>Onion A</span>
           </button>
+          </div>
         </div>
 
         <!-- Grid Size Switcher -->
@@ -560,10 +643,16 @@
         </div>
 
         <!-- Interactive Pixel Grid -->
+        <div class={zoomed ? 'max-h-[65vh] overflow-auto overscroll-contain rounded-ui bg-canvas' : ''} style={zoomed ? 'touch-action: pan-x pan-y;' : ''}>
         <div
-          class="mx-auto grid w-fit touch-none select-none gap-1 rounded-ui bg-canvas p-2.5"
-          style="grid-template-columns: repeat({gridCols}, minmax(0, 1fr));"
+          class="grid select-none rounded-ui bg-canvas {zoomed
+            ? 'w-max gap-px p-1.5'
+            : canZoom
+              ? 'mx-auto w-full max-w-[22rem] touch-none gap-px p-1.5'
+              : 'mx-auto w-fit touch-none gap-1 p-2.5'}"
+          style="grid-template-columns: repeat({gridCols}, {zoomed ? '2rem' : 'minmax(0, 1fr)'});"
           role="group"
+          on:pointermove={handleGridPointerMove}
           aria-label="{gridCols} by {gridRows} pixel editor for character {activeChar}. Arrow keys move, Enter or Space toggles."
           bind:this={pixelGridEl}
         >
@@ -577,11 +666,16 @@
                 aria-pressed={on}
                 data-px="{x},{y}"
                 tabindex={x === focusX && y === focusY ? 0 : -1}
-                on:pointerdown|preventDefault={() => startPaint(x, y)}
+                on:pointerdown={(e) => {
+                  if (zoomed) return;
+                  e.preventDefault();
+                  startPaint(x, y);
+                }}
+                on:click={() => zoomed && togglePixel(x, y)}
                 on:pointerenter={() => continuePaint(x, y)}
                 on:keydown={(e) => handlePixelKeydown(e, x, y)}
                 on:focus={() => { focusX = x; focusY = y; }}
-                class="relative flex items-center justify-center rounded-[2px] border transition-colors duration-fast {cellSizeClass(gridCols, gridRows)} {on
+                class="relative flex items-center justify-center rounded-[2px] border transition-colors duration-fast {zoomed ? 'h-8 w-8' : cellSizeClass(gridCols, gridRows)} {on
                   ? 'border-ink bg-ink'
                   : onion
                     ? 'border-warning/60 bg-surface hover:border-ink-soft'
@@ -593,6 +687,7 @@
               </button>
             {/each}
           {/each}
+        </div>
         </div>
 
         <!-- History, move and edit tools: right under the grid, within thumb reach on phones -->
@@ -654,13 +749,14 @@
             <button
               type="button"
               on:click={() => (activeChar = ch)}
+              aria-label={ch === ' ' ? 'space' : undefined}
               class="relative rounded-ui border py-1.5 text-center text-xs font-semibold transition-colors duration-fast {activeChar === ch
                 ? 'border-ink bg-canvas text-ink'
                 : isDiff
                   ? 'border-warning text-warning-text hover:bg-canvas'
                   : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
             >
-              {ch}
+              {ch === ' ' ? '␣' : ch}
             </button>
           {/each}
         </div>
@@ -723,7 +819,7 @@
             <GitCompare class="h-4 w-4 text-ink-soft" />
             <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Snapshot Compare (A vs B)</h2>
           </div>
-          <Badge tone={changedLetters.length > 0 ? 'warning' : 'success'}>
+          <Badge tone={!sameCompareDims ? 'neutral' : changedLetters.length > 0 ? 'warning' : 'success'}>
             {!sameCompareDims
               ? `${snapA.cols}×${snapA.rows} vs ${snapB.cols}×${snapB.rows}`
               : changedLetters.length === 0
@@ -786,7 +882,7 @@
         <div class="grid grid-cols-1 rounded-ui bg-canvas md:grid-cols-[auto_1fr]">
           <div class="border-b border-line p-3 md:border-b-0 md:border-r">
             <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-ink-faint">
-              <span>Diff '{activeChar}'</span>
+              <span>Diff '{glyphName(activeChar)}'</span>
               {#if sameCompareDims}
                 <span>
                   <span class="text-success-text">+{activeDiff.added}</span>
@@ -875,6 +971,15 @@
         <div class="mb-2.5">
           <SegmentedControl options={formatOptions} bind:value={exportFormat} label="Export format" size="sm" full />
         </div>
+        {#if exportFormat === 'c'}
+          <div class="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span class="text-[11px] uppercase tracking-wider text-ink-faint">Byte layout</span>
+            <div class="w-full sm:w-64">
+              <SegmentedControl options={cLayoutOptions} bind:value={cLayout} label="C byte layout" size="sm" full />
+            </div>
+            <span class="basis-full text-[11px] text-ink-faint">Includes Unicode code point, CP1251 and advance-width tables plus index lookup helpers.</span>
+          </div>
+        {/if}
                 <pre class="max-h-56 overflow-auto rounded-ui bg-canvas p-3 text-[11px] leading-relaxed text-ink-soft">{exportOutput}</pre>
       </div>
     </section>

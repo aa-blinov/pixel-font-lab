@@ -1,7 +1,7 @@
 export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 export const LOWERCASE = 'abcdefghijklmnopqrstuvwxyz'.split('');
 export const DIGITS = '0123456789'.split('');
-export const SYMBOLS = ['.', ',', '!', '?', ':', ';', '-', '+', '/', "'", '"', '(', ')', '_'];
+export const SYMBOLS = [' ', '.', ',', '!', '?', ':', ';', '-', '+', '/', "'", '"', '(', ')', '_'];
 export const CYR_UPPER = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ'.split('');
 export const CYR_LOWER = 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'.split('');
 export const ALL_CHARS = [...LETTERS, ...LOWERCASE, ...DIGITS, ...SYMBOLS, ...CYR_UPPER, ...CYR_LOWER];
@@ -111,6 +111,7 @@ export const CLASSIC_FONT = {
   '(': [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010],
   ')': [0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000],
   _: [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111],
+  ' ': [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000],
   А: [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
   Б: [0b11111, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b11110],
   В: [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
@@ -389,31 +390,119 @@ export function exportCompactJson(font, format = 'hex', cols = COLS, totalRows =
   return JSON.stringify(out, null, 2);
 }
 
-export function exportCHeader(font, cols = COLS, totalRows = ROWS, symbolPrefix = 'PIXEL_FONT_LAB') {
-  const cType = cols <= 8 ? 'uint8_t' : 'uint16_t';
-  const hexDigits = Math.max(2, Math.ceil(cols / 4));
+/** Windows-1251 byte for a supported character (ASCII passes through; unknown → '?'). */
+export function toCp1251(ch) {
+  const code = ch.charCodeAt(0);
+  if (code < 0x80) return code;
+  if (code >= 0x410 && code <= 0x44f) return code - 0x410 + 0xc0;
+  if (code === 0x401) return 0xa8;
+  if (code === 0x451) return 0xb8;
+  return 0x3f;
+}
+
+function hexByte(n, digits = 2) {
+  return '0x' + n.toString(16).toUpperCase().padStart(digits, '0');
+}
+
+/**
+ * Pack one glyph for page-addressed displays (SSD1306, SH1106, PCD8544):
+ * one byte per column per 8-row page, bit 0 = top row of the page, pages in order.
+ */
+export function glyphToColumnBytes(rows, cols = COLS, totalRows = ROWS) {
+  const pages = Math.ceil(totalRows / 8);
+  const bytes = [];
+  for (let page = 0; page < pages; page += 1) {
+    for (let x = 0; x < cols; x += 1) {
+      let byte = 0;
+      for (let bit = 0; bit < 8; bit += 1) {
+        const y = page * 8 + bit;
+        if (y < totalRows && getPixel(rows, x, y, cols)) byte |= 1 << bit;
+      }
+      bytes.push(byte);
+    }
+  }
+  return bytes;
+}
+
+/**
+ * C header with the bitmap table plus lookup tables firmware needs:
+ * Unicode code points, Windows-1251 bytes, advance widths, and an index helper.
+ * layout: 'rows' (one integer per row, MSB = left pixel) or 'columns' (page-major bytes for SSD1306-style displays).
+ */
+export function exportCHeader(font, cols = COLS, totalRows = ROWS, options = {}) {
+  const { layout = 'rows', symbolPrefix = 'PIXEL_FONT_LAB' } = typeof options === 'string' ? { symbolPrefix: options } : options;
+  const fn = symbolPrefix.toLowerCase();
+  const count = ALL_CHARS.length;
   const guard = `${symbolPrefix}_${cols}X${totalRows}_H`;
+  const columnMajor = layout === 'columns';
+  const bytesPerGlyph = columnMajor ? cols * Math.ceil(totalRows / 8) : totalRows;
+  const cType = columnMajor || cols <= 8 ? 'uint8_t' : 'uint16_t';
+  const hexDigits = columnMajor ? 2 : Math.max(2, Math.ceil(cols / 4));
+
   const lines = [
     `#ifndef ${guard}`,
     `#define ${guard}`,
     '',
     '#include <stdint.h>',
     '',
+    columnMajor
+      ? `/* Column-major, page-addressed: ${Math.ceil(totalRows / 8)} page(s) x ${cols} column bytes per glyph, bit 0 = top row of each page. */`
+      : `/* Row-major: ${totalRows} rows per glyph, MSB of the ${cols}-bit value = leftmost pixel. */`,
     `#define ${symbolPrefix}_COLS ${cols}`,
     `#define ${symbolPrefix}_ROWS ${totalRows}`,
-    `#define ${symbolPrefix}_COUNT ${ALL_CHARS.length}`,
+    `#define ${symbolPrefix}_COUNT ${count}`,
+    `#define ${symbolPrefix}_BYTES_PER_GLYPH ${bytesPerGlyph}`,
     '',
-    `static const ${cType} ${symbolPrefix}_GLYPHS[${ALL_CHARS.length}][${totalRows}] = {`
+    `static const ${cType} ${symbolPrefix}_GLYPHS[${count}][${bytesPerGlyph}] = {`
   ];
 
   for (const ch of ALL_CHARS) {
     const rows = font[ch] || emptyGlyph(totalRows);
-    const hexList = rows.map((r) => '0x' + r.toString(16).padStart(hexDigits, '0')).join(', ');
-    const safeComment = ch === '\\' ? 'backslash' : ch;
-    lines.push(`  { ${hexList} }, // '${safeComment}' (U+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')})`);
+    const values = columnMajor ? glyphToColumnBytes(rows, cols, totalRows) : rows;
+    const list = values.map((v) => hexByte(v, hexDigits)).join(', ');
+    const label = ch === ' ' ? 'space' : ch === '\\' ? 'backslash' : ch;
+    lines.push(`  { ${list} }, // '${label}' U+${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
   }
+  lines.push('};', '');
 
-  lines.push('};', '', `#endif // ${guard}`);
+  const chunked = (items, perLine) => {
+    const out = [];
+    for (let k = 0; k < items.length; k += perLine) out.push('  ' + items.slice(k, k + perLine).join(', ') + ',');
+    return out;
+  };
+
+  lines.push(`/* Unicode code point of each glyph, same order as ${symbolPrefix}_GLYPHS. */`);
+  lines.push(`static const uint16_t ${symbolPrefix}_CODEPOINTS[${count}] = {`);
+  lines.push(...chunked(ALL_CHARS.map((ch) => hexByte(ch.charCodeAt(0), 4)), 12));
+  lines.push('};', '');
+
+  lines.push('/* Windows-1251 byte of each glyph, for 8-bit LCD / firmware text. */');
+  lines.push(`static const uint8_t ${symbolPrefix}_CP1251[${count}] = {`);
+  lines.push(...chunked(ALL_CHARS.map((ch) => hexByte(toCp1251(ch))), 16));
+  lines.push('};', '');
+
+  lines.push('/* Advance width in pixels (glyph ink + 1px spacing) for proportional rendering. */');
+  lines.push(`static const uint8_t ${symbolPrefix}_WIDTHS[${count}] = {`);
+  lines.push(...chunked(ALL_CHARS.map((ch) => String(computeGlyphBounds(font[ch] || emptyGlyph(totalRows), cols).advanceWidth)), 24));
+  lines.push('};', '');
+
+  lines.push('/* Glyph index for a Unicode code point, or -1 if the font has no such glyph. */');
+  lines.push(`static inline int ${fn}_index(uint16_t codepoint) {`);
+  lines.push(`  for (int i = 0; i < ${symbolPrefix}_COUNT; i++) {`);
+  lines.push(`    if (${symbolPrefix}_CODEPOINTS[i] == codepoint) return i;`);
+  lines.push('  }');
+  lines.push('  return -1;');
+  lines.push('}', '');
+
+  lines.push('/* Glyph index for a Windows-1251 byte, or -1. */');
+  lines.push(`static inline int ${fn}_index_cp1251(uint8_t byte) {`);
+  lines.push(`  for (int i = 0; i < ${symbolPrefix}_COUNT; i++) {`);
+  lines.push(`    if (${symbolPrefix}_CP1251[i] == byte) return i;`);
+  lines.push('  }');
+  lines.push('  return -1;');
+  lines.push('}', '');
+
+  lines.push(`#endif // ${guard}`);
   return lines.join('\n');
 }
 

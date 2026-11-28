@@ -11,7 +11,7 @@ Calligraphers, pixel artists, embedded display tinkerers, and hardware UI builde
 
 ## Product Purpose
 
-Let creators paint custom pixel glyphs for `A-Z`, `a-z`, Cyrillic `А-Я`/`а-я`, digits and symbols (142 glyphs), save named versions, effortlessly compare any two saved states pixel-by-pixel and in live word previews, and export compact JSON bitmap maps.
+Let creators paint custom pixel glyphs for `A-Z`, `a-z`, Cyrillic `А-Я`/`а-я`, digits and symbols (143 glyphs including space), save named versions, effortlessly compare any two saved states pixel-by-pixel and in live word previews, and export compact JSON bitmap maps.
 
 ## Positioning
 
@@ -23,10 +23,10 @@ Runs completely client-side in desktop and mobile browsers, persisting named sna
 
 ## Capabilities and Constraints
 
-- Supports 142 glyphs (Latin, Cyrillic, digits, symbols) on `5x7`, `8x12`, `12x16`, and `16x16` bitmask grids; each grid keeps its own copy of the font.
+- Supports 143 glyphs (Latin, Cyrillic, digits, symbols) on `5x7`, `8x12`, `12x16`, and `16x16` bitmask grids; each grid keeps its own copy of the font.
 - Provides per-glyph transforms (`Shift`, `Flip H`, `Invert`, `Clear`, `Reset`).
 - Compares any two states (`Working Draft (live)` or saved snapshots) with pixel-level `+added` / `-removed` diffing and side-by-side live text preview.
-- Exports compact JSON (`Hex`, `Int`, `Bin`), C header, BDF, and SVG sprite sheets.
+- Exports compact JSON (`Hex`, `Int`, `Bin`), C header (row-major or SSD1306 column-major, with code point / CP1251 / width tables), BDF, and SVG sprite sheets.
 - Does not require accounts, servers, or external fonts.
 
 ## Brand Commitments

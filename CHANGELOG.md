@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 - Type any supported character (Latin, Cyrillic, digits, symbols) to jump to its glyph; `Shift`+arrows move the glyph, `Delete` clears it.
 - Upscaling to `12x16` / `16x16` uses whole-factor scaling, so strokes stay uniform.
 
+- `Zoom` mode for `12x16` / `16x16`: 32px cells, swipe to scroll, tap to toggle; large grids also stretch to the full panel width.
+- Touch drag painting on phones and tablets (the finger's cell is tracked while dragging).
+- `Keys` panel listing every keyboard shortcut (`Esc` closes it).
+- C header export: Unicode code point, Windows-1251 and advance-width tables, `pixel_font_lab_index()` / `pixel_font_lab_index_cp1251()` lookups, and an `SSD1306 cols` byte layout (page-major column bytes, bit 0 = top row).
+- Space glyph (`U+0020`), shown as `␣` in the picker; the font now has 143 glyphs.
+
 ### Changed
 
 - Undo/redo and glyph tools moved under the grid (thumb reach on phones) with word labels: `Copy`, `Paste`, `Flip`, `Invert`, `Clear`, `Reset`.
@@ -23,6 +29,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Comparing different grid sizes no longer marks every glyph as changed.
 - Snapshot Compare against `Working Draft (live)` now updates while you paint (diff, badge, preview, changed-glyph markers).
 - Switching grid size no longer resamples your artwork: each resolution keeps its own copy, so `5x7 → 16x16 → 5x7` returns the original.
 - Word previews wrap only between words, never mid-word.

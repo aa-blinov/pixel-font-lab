@@ -23,6 +23,8 @@ import {
   getChangedLetters,
   exportCompactJson,
   exportCHeader,
+  glyphToColumnBytes,
+  toCp1251,
   exportBdf,
   exportSvgSheet
 } from '../src/lib/font5x7.js';
@@ -33,8 +35,8 @@ assert.equal(LOWERCASE.length, 26);
 assert.equal(CYR_UPPER.length, 33);
 assert.equal(CYR_LOWER.length, 33);
 assert.equal(DIGITS.length, 10);
-assert.equal(SYMBOLS.length, 14);
-assert.equal(ALL_CHARS.length, 142);
+assert.equal(SYMBOLS.length, 15);
+assert.equal(ALL_CHARS.length, 143);
 assert.equal(GRID_PRESETS.length, 4);
 assert.equal(BRUSH_PRESETS.length, 5);
 for (const ch of ALL_CHARS) {
@@ -111,11 +113,31 @@ assert.equal(hex16Json.A.length, 16);
 assert.equal(hex16Json.A[0].length, 6);
 
 const cHeader = exportCHeader(CLASSIC_FONT, 5, 7);
-assert.ok(cHeader.includes('static const uint8_t PIXEL_FONT_LAB_GLYPHS[142][7]'));
+assert.ok(cHeader.includes('static const uint8_t PIXEL_FONT_LAB_GLYPHS[143][7]'));
+
+assert.ok(cHeader.includes('PIXEL_FONT_LAB_CODEPOINTS[143]'));
+assert.ok(cHeader.includes('PIXEL_FONT_LAB_CP1251[143]'));
+assert.ok(cHeader.includes('PIXEL_FONT_LAB_WIDTHS[143]'));
+assert.ok(cHeader.includes('static inline int pixel_font_lab_index(uint16_t codepoint)'));
+assert.ok(cHeader.includes("// 'space' U+0020"));
+assert.equal(toCp1251('A'), 0x41);
+assert.equal(toCp1251('А'), 0xc0);
+assert.equal(toCp1251('я'), 0xff);
+assert.equal(toCp1251('Ё'), 0xa8);
+assert.equal(toCp1251('ё'), 0xb8);
+
+// Column-major (SSD1306): bit 0 = top row; 'I' middle column is a full vertical stroke
+const colBytes = glyphToColumnBytes(CLASSIC_FONT.I, 5, 7);
+assert.equal(colBytes.length, 5);
+assert.equal(colBytes[2], 0b1111111);
+assert.equal(glyphToColumnBytes(scaled16.A, 16, 16).length, 32);
+const cCols = exportCHeader(CLASSIC_FONT, 5, 7, { layout: 'columns' });
+assert.ok(cCols.includes('PIXEL_FONT_LAB_GLYPHS[143][5]'));
+assert.ok(cCols.includes('Column-major'));
 
 const bdf = exportBdf(CLASSIC_FONT, 5, 7, 'PixelFontLab', true);
 assert.ok(bdf.startsWith('STARTFONT 2.1'));
-assert.ok(bdf.includes('CHARS 142'));
+assert.ok(bdf.includes('CHARS 143'));
 assert.ok(bdf.endsWith('ENDFONT'));
 
 const hexCyr = JSON.parse(exportCompactJson(CLASSIC_FONT, 'hex'));
