@@ -1,8 +1,10 @@
 <script>
-  import { COLS, ROWS, getPixel } from './font5x7.js';
+  import { COLS, ROWS, emptyGlyph, getPixel } from './font5x7.js';
 
   export let text = 'HELLO';
   export let font = {};
+  export let cols = COLS;
+  export let rows = ROWS;
   export let pixelSize = 4;
   export let gap = 1;
 
@@ -15,19 +17,19 @@
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5" aria-label="Bitmap text preview">
   {#each chars as ch}
     {#if ch === ' '}
-      <div style="width: {pixelSize * 3}px; height: {ROWS * pixelSize}px;"></div>
+      <div style="width: {Math.max(6, Math.round(cols * pixelSize * 0.55))}px; height: {rows * pixelSize}px;"></div>
     {:else}
-      {@const rows = font[ch] || [0, 0, 0, 0, 0, 0, 0]}
+      {@const glyphRows = font[ch] || emptyGlyph(rows)}
       <svg
-        width={COLS * pixelSize}
-        height={ROWS * pixelSize}
-        viewBox="0 0 {COLS} {ROWS}"
+        width={cols * pixelSize}
+        height={rows * pixelSize}
+        viewBox="0 0 {cols} {rows}"
         class="shrink-0"
         aria-hidden="true"
       >
-        {#each Array(ROWS) as _, y}
-          {#each Array(COLS) as __, x}
-            {#if getPixel(rows, x, y)}
+        {#each Array(rows) as _, y}
+          {#each Array(cols) as __, x}
+            {#if getPixel(glyphRows, x, y, cols)}
               <rect
                 x={x}
                 y={y}

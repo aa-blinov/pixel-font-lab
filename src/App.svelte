@@ -6,32 +6,41 @@
     ArrowRight,
     ArrowUp,
     Check,
+    ClipboardCopy,
+    ClipboardPaste,
     Copy,
     Download,
     Eraser,
     FlipHorizontal,
     GitCompare,
+    Layers,
     Moon,
     Plus,
+    Redo2,
     RotateCcw,
     Sun,
-    Trash2
+    Trash2,
+    Undo2
   } from 'lucide-svelte';
   import GlyphPreview from './lib/GlyphPreview.svelte';
   import {
+    BRUSH_PRESETS,
     CLASSIC_FONT,
     COLS,
+    GRID_PRESETS,
     LETTERS,
     ROWS,
     cloneFont,
     createCalligraphicPreset,
     diffGlyphs,
+    emptyGlyph,
     exportCompactJson,
     flipGlyphH,
     getChangedLetters,
     getPixel,
     invertGlyph,
-    setPixel,
+    paintBrush,
+    resizeFont,
     shiftGlyph
   } from './lib/font5x7.js';
 
@@ -53,14 +62,20 @@
       const raw = localStorage.getItem(SNAPSHOTS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length >= 2) return parsed;
+        if (Array.isArray(parsed) && parsed.length >= 2) {
+          return parsed.map((s) => ({
+            ...s,
+            cols: s.cols || COLS,
+            rows: s.rows || ROWS
+          }));
+        }
       }
     } catch {
       // Ignore storage errors
     }
     return [
-      { id: 'classic', name: 'Classic 5x7', font: cloneFont(CLASSIC_FONT), builtIn: true },
-      { id: 'calligraphic', name: 'Serif / Calligraphic', font: createCalligraphicPreset(), builtIn: true }
+      { id: 'classic', name: 'Classic 5x7', cols: 5, rows: 7, font: cloneFont(CLASSIC_FONT, 7), builtIn: true },
+      { id: 'calligraphic', name: 'Serif / Calligraphic', cols: 5, rows: 7, font: createCalligraphicPreset(), builtIn: true }
     ];
   }
 
@@ -70,7 +85,9 @@
   }
 
   let snapshots = loadInitialSnapshots();
-  let workingFont = cloneFont(snapshots[1]?.font || CLASSIC_FONT);
+  let gridCols = snapshots[1]?.cols || COLS;
+  let gridRows = snapshots[1]?.rows || ROWS;
+  let workingFont = cloneFont(snapshots[1]?.font || CLASSIC_FONT, gridRows);
   let activeChar = 'A';
   let previewText = 'CALLIGRAPHY';
   let jsonFormat = 'hex';
@@ -78,6 +95,14 @@
   let compareAId = snapshots[0]?.id || 'classic';
   let compareBId = '__working__';
   let copied = false;
+
+  // Drawing tools & UX state
+  let activeBrush = '1px';
+  let showOnionSkin = true;
+  let clipboardGlyph = null;
+  let undoStack = [];
+  let redoStack = [];
+  let strokeSnapshotTaken = false;
 
   // Pointer drag state for smooth pixel painting
   let isPainting = false;
@@ -89,30 +114,88 @@
     { value: 'bin', label: 'Bin' }
   ];
 
-  $: activeRows = workingFont[activeChar] || [0, 0, 0, 0, 0, 0, 0];
-  $: jsonOutput = exportCompactJson(workingFont, jsonFormat);
+  $: activePresetId = GRID_PRESETS.find((p) => p.cols === gridCols && p.rows === gridRows)?.id || '5x7';
+  $: activeRows = workingFont[activeChar] || emptyGlyph(gridRows);
+  $: jsonOutput = exportCompactJson(workingFont, jsonFormat, gridCols, gridRows);
 
   $: compareOptions = [
-    { value: '__working__', label: 'Working Draft (live)' },
-    ...snapshots.map((s) => ({ value: s.id, label: s.name }))
+    { value: '__working__', label: `Working Draft (${gridCols}×${gridRows})` },
+    ...snapshots.map((s) => ({ value: s.id, label: `${s.name} (${s.cols || 5}×${s.rows || 7})` }))
   ];
 
-  function resolveSnapshotFont(id) {
-    if (id === '__working__') return workingFont;
-    return snapshots.find((s) => s.id === id)?.font || CLASSIC_FONT;
+  function resolveSnapshot(id) {
+    if (id === '__working__') {
+      return { name: 'Working Draft', cols: gridCols, rows: gridRows, font: workingFont };
+    }
+    const found = snapshots.find((s) => s.id === id);
+    if (found) {
+      return {
+        name: found.name,
+        cols: found.cols || COLS,
+        rows: found.rows || ROWS,
+        font: found.font
+      };
+    }
+    return { name: 'Classic', cols: COLS, rows: ROWS, font: CLASSIC_FONT };
   }
 
-  function resolveSnapshotName(id) {
-    if (id === '__working__') return 'Working Draft';
-    return snapshots.find((s) => s.id === id)?.name || 'Snapshot';
+  $: snapA = resolveSnapshot(compareAId);
+  $: snapB = resolveSnapshot(compareBId);
+  $: sameCompareDims = snapA.cols === snapB.cols && snapA.rows === snapB.rows;
+  $: changedLetters = sameCompareDims ? getChangedLetters(snapA.font, snapB.font, snapA.rows) : LETTERS;
+  $: activeDiff = sameCompareDims
+    ? diffGlyphs(snapA.font[activeChar] || [], snapB.font[activeChar] || [], snapA.cols, snapA.rows)
+    : { grid: [], added: 0, removed: 0, changed: 0 };
+  $: onionRows = showOnionSkin && snapA.cols === gridCols && snapA.rows === gridRows ? snapA.font[activeChar] || [] : null;
+  $: previewPixelSize = gridRows <= 7 ? 3 : gridRows <= 12 ? 2 : 1.5;
+
+  function cellSizeClass(cols, rows) {
+    if (cols <= 5 && rows <= 7) return 'h-9 w-9 sm:h-10 sm:w-10';
+    if (cols <= 8 && rows <= 12) return 'h-6 w-6 sm:h-7 sm:w-7';
+    if (cols <= 12) return 'h-5 w-5 sm:h-[22px] sm:w-[22px]';
+    return 'h-[17px] w-[17px] sm:h-[19px] sm:w-[19px]';
   }
 
-  $: fontA = resolveSnapshotFont(compareAId);
-  $: fontB = resolveSnapshotFont(compareBId);
-  $: nameA = resolveSnapshotName(compareAId);
-  $: nameB = resolveSnapshotName(compareBId);
-  $: changedLetters = getChangedLetters(fontA, fontB);
-  $: activeDiff = diffGlyphs(fontA[activeChar] || [], fontB[activeChar] || []);
+  function diffCellSizeClass(cols) {
+    if (cols <= 5) return 'h-4 w-4';
+    if (cols <= 8) return 'h-3 w-3';
+    if (cols <= 12) return 'h-2.5 w-2.5';
+    return 'h-2 w-2';
+  }
+
+  function pushHistory(prevFont = workingFont, prevCols = gridCols, prevRows = gridRows) {
+    undoStack = [...undoStack.slice(-49), { font: cloneFont(prevFont, prevRows), cols: prevCols, rows: prevRows }];
+    redoStack = [];
+  }
+
+  function undo() {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    undoStack = undoStack.slice(0, -1);
+    redoStack = [...redoStack, { font: cloneFont(workingFont, gridRows), cols: gridCols, rows: gridRows }];
+    gridCols = prev.cols;
+    gridRows = prev.rows;
+    workingFont = cloneFont(prev.font, prev.rows);
+  }
+
+  function redo() {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    redoStack = redoStack.slice(0, -1);
+    undoStack = [...undoStack, { font: cloneFont(workingFont, gridRows), cols: gridCols, rows: gridRows }];
+    gridCols = next.cols;
+    gridRows = next.rows;
+    workingFont = cloneFont(next.font, next.rows);
+  }
+
+  function switchGridPreset(preset) {
+    if (preset.cols === gridCols && preset.rows === gridRows) return;
+    pushHistory();
+    workingFont = resizeFont(workingFont, gridCols, gridRows, preset.cols, preset.rows);
+    gridCols = preset.cols;
+    gridRows = preset.rows;
+    toast({ title: `Grid scaled to ${preset.label} (${preset.tag})`, duration: 1600 });
+  }
 
   function persistSnapshots(next) {
     snapshots = next;
@@ -134,12 +217,16 @@
   }
 
   function startPaint(x, y) {
-    const current = getPixel(activeRows, x, y);
+    const current = getPixel(activeRows, x, y, gridCols);
     paintValue = !current;
     isPainting = true;
+    if (!strokeSnapshotTaken) {
+      pushHistory();
+      strokeSnapshotTaken = true;
+    }
     workingFont = {
       ...workingFont,
-      [activeChar]: setPixel(activeRows, x, y, paintValue)
+      [activeChar]: paintBrush(activeRows, x, y, paintValue, activeBrush, gridCols, gridRows)
     };
   }
 
@@ -147,22 +234,51 @@
     if (!isPainting) return;
     workingFont = {
       ...workingFont,
-      [activeChar]: setPixel(workingFont[activeChar], x, y, paintValue)
+      [activeChar]: paintBrush(workingFont[activeChar], x, y, paintValue, activeBrush, gridCols, gridRows)
     };
   }
 
   function stopPaint() {
     isPainting = false;
+    strokeSnapshotTaken = false;
   }
 
   function updateActiveRows(nextRows) {
+    pushHistory();
     workingFont = { ...workingFont, [activeChar]: nextRows };
   }
 
+  function copyGlyph() {
+    clipboardGlyph = [...activeRows];
+    toast({ title: `Copied '${activeChar}' glyph`, duration: 1300 });
+  }
+
+  function pasteGlyph() {
+    if (!clipboardGlyph) return;
+    if (clipboardGlyph.length !== gridRows) {
+      toast({ title: 'Clipboard glyph has different row height', tone: 'warning', duration: 1800 });
+      return;
+    }
+    updateActiveRows([...clipboardGlyph]);
+    toast({ title: `Pasted into '${activeChar}'`, duration: 1300 });
+  }
+
+  function resetActiveGlyph() {
+    const classic = CLASSIC_FONT[activeChar] || emptyGlyph(ROWS);
+    const scaled =
+      gridCols === COLS && gridRows === ROWS
+        ? [...classic]
+        : resizeFont({ [activeChar]: classic }, COLS, ROWS, gridCols, gridRows)[activeChar];
+    updateActiveRows(scaled);
+  }
+
   function saveSnapshot() {
-    const trimmed = newSnapshotName.trim() || `v${snapshots.length + 1} (${activeChar})`;
+    const trimmed = newSnapshotName.trim() || `v${snapshots.length + 1} (${gridCols}x${gridRows})`;
     const id = `snap_${Date.now()}`;
-    const next = [...snapshots, { id, name: trimmed, font: cloneFont(workingFont), builtIn: false }];
+    const next = [
+      ...snapshots,
+      { id, name: trimmed, cols: gridCols, rows: gridRows, font: cloneFont(workingFont, gridRows), builtIn: false }
+    ];
     persistSnapshots(next);
     compareBId = id;
     newSnapshotName = '';
@@ -170,8 +286,11 @@
   }
 
   function loadSnapshot(snap) {
-    workingFont = cloneFont(snap.font);
-    toast({ title: `Loaded "${snap.name}" into editor`, duration: 1600 });
+    pushHistory();
+    gridCols = snap.cols || COLS;
+    gridRows = snap.rows || ROWS;
+    workingFont = cloneFont(snap.font, gridRows);
+    toast({ title: `Loaded "${snap.name}" (${gridCols}×${gridRows})`, duration: 1600 });
   }
 
   function deleteSnapshot(id) {
@@ -199,24 +318,58 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bitmap-font-5x7-${jsonFormat}.json`;
+    a.download = `bitmap-font-${gridCols}x${gridRows}-${jsonFormat}.json`;
     a.click();
     URL.revokeObjectURL(url);
     toast({ title: 'JSON downloaded', duration: 1500 });
   }
+
+  function handleKeydown(event) {
+    const tag = event.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+      return;
+    }
+
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'y') {
+      event.preventDefault();
+      redo();
+      return;
+    }
+
+    if (event.key === '[' || (event.altKey && event.key === 'ArrowLeft')) {
+      event.preventDefault();
+      const idx = LETTERS.indexOf(activeChar);
+      activeChar = LETTERS[(idx - 1 + LETTERS.length) % LETTERS.length];
+    } else if (event.key === ']' || (event.altKey && event.key === 'ArrowRight')) {
+      event.preventDefault();
+      const idx = LETTERS.indexOf(activeChar);
+      activeChar = LETTERS[(idx + 1) % LETTERS.length];
+    }
+  }
 </script>
 
-<svelte:window on:pointerup={stopPaint} />
+<svelte:window on:pointerup={stopPaint} on:keydown={handleKeydown} />
 
 <div class="flex min-h-screen flex-col bg-canvas font-mono text-ink">
   <header class="border-b border-line bg-canvas px-3 py-2.5 sm:px-5">
     <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2.5">
         <span class="text-sm font-semibold text-ink sm:text-base">bitmap-font-5x7</span>
-        <span class="hidden text-xs text-ink-faint md:inline">│ A–Z Pixel Editor &amp; Snapshot Compare</span>
+        <span class="hidden text-xs text-ink-faint md:inline">│ A–Z Bitmap &amp; Calligraphy Editor</span>
       </div>
 
       <div class="flex items-center gap-1.5">
+        <Button variant="ghost" size="sm" on:click={undo} disabled={undoStack.length === 0} title="Undo (Cmd/Ctrl+Z)">
+          <Undo2 class="h-3.5 w-3.5" />
+        </Button>
+        <Button variant="ghost" size="sm" on:click={redo} disabled={redoStack.length === 0} title="Redo (Cmd/Ctrl+Shift+Z)">
+          <Redo2 class="h-3.5 w-3.5" />
+        </Button>
         <Button variant="ghost" size="sm" on:click={copyJson} title="Copy compact JSON">
           {#if copied}
             <Check class="h-3.5 w-3.5" />
@@ -240,65 +393,123 @@
     </div>
   </header>
 
-  <main class="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-5 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start">
-    <!-- Left Column: Glyph Painter + Alphabet Strip -->
+  <main class="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 px-3 py-4 sm:px-5 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
+    <!-- Left Column: Glyph Painter + Brushes + Resolution + Alphabet Strip -->
     <section class="space-y-4">
       <div class="rounded-ui border border-line bg-surface p-3.5">
-        <div class="mb-2.5 flex items-center justify-between">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Glyph: '{activeChar}' (5×7)</h2>
-          <span class="text-[11px] text-ink-faint">Click or drag to paint</span>
+        <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
+            Glyph '{activeChar}' ({gridCols}×{gridRows})
+          </h2>
+          <button
+            type="button"
+            on:click={() => (showOnionSkin = !showOnionSkin)}
+            class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider transition-colors duration-fast {showOnionSkin
+              ? 'border-ink bg-canvas text-ink'
+              : 'border-line text-ink-faint hover:text-ink'}"
+            title="Show Base (A) ghost overlay inside editor cells"
+          >
+            <Layers class="h-3 w-3" />
+            <span>Onion A</span>
+          </button>
         </div>
 
-        <!-- 5x7 Interactive Pixel Grid -->
+        <!-- Grid Size Switcher -->
+        <div class="mb-2.5 grid grid-cols-4 gap-1">
+          {#each GRID_PRESETS as preset}
+            <button
+              type="button"
+              on:click={() => switchGridPreset(preset)}
+              class="rounded-ui border px-1.5 py-1 text-center transition-colors duration-fast {activePresetId === preset.id
+                ? 'border-ink bg-canvas text-ink'
+                : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
+            >
+              <div class="text-[11px] font-semibold">{preset.label}</div>
+              <div class="text-[9px] text-ink-faint">{preset.tag}</div>
+            </button>
+          {/each}
+        </div>
+
+        <!-- Calligraphic Brush / Nib Selector -->
+        <div class="mb-3 flex flex-wrap items-center gap-1">
+          <span class="mr-1 text-[10px] uppercase tracking-wider text-ink-faint">Nib:</span>
+          {#each BRUSH_PRESETS as brush}
+            <button
+              type="button"
+              on:click={() => (activeBrush = brush.id)}
+              class="rounded-ui border px-2 py-0.5 text-[11px] transition-colors duration-fast {activeBrush === brush.id
+                ? 'border-ink bg-canvas font-semibold text-ink'
+                : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
+            >
+              {brush.label}
+            </button>
+          {/each}
+        </div>
+
+        <!-- Interactive Pixel Grid -->
         <div
-          class="mx-auto grid w-fit touch-none select-none grid-cols-5 gap-1.5 rounded-ui border border-line bg-canvas p-3"
+          class="mx-auto grid w-fit touch-none select-none gap-1 rounded-ui border border-line bg-canvas p-2.5"
+          style="grid-template-columns: repeat({gridCols}, minmax(0, 1fr));"
           role="grid"
-          aria-label="5 by 7 pixel editor for letter {activeChar}"
+          aria-label="{gridCols} by {gridRows} pixel editor for letter {activeChar}"
         >
-          {#each Array(ROWS) as _, y}
-            {#each Array(COLS) as __, x}
-              {@const on = getPixel(activeRows, x, y)}
+          {#each Array(gridRows) as _, y}
+            {#each Array(gridCols) as __, x}
+              {@const on = getPixel(activeRows, x, y, gridCols)}
+              {@const onion = onionRows ? getPixel(onionRows, x, y, gridCols) : false}
               <button
                 type="button"
                 aria-label="Pixel {x},{y} {on ? 'on' : 'off'}"
                 on:pointerdown|preventDefault={() => startPaint(x, y)}
                 on:pointerenter={() => continuePaint(x, y)}
-                class="h-9 w-9 rounded-ui border transition-colors duration-fast sm:h-10 sm:w-10 {on
+                class="relative flex items-center justify-center rounded-[2px] border transition-colors duration-fast {cellSizeClass(gridCols, gridRows)} {on
                   ? 'border-ink bg-ink'
-                  : 'border-line bg-surface hover:border-ink-soft'}"
-              ></button>
+                  : onion
+                    ? 'border-warning/60 bg-surface hover:border-ink-soft'
+                    : 'border-line bg-surface hover:border-ink-soft'} {y === gridRows - 1 ? 'ring-1 ring-inset ring-line/60' : ''}"
+              >
+                {#if !on && onion}
+                  <span class="h-1.5 w-1.5 rounded-full bg-warning"></span>
+                {/if}
+              </button>
             {/each}
           {/each}
         </div>
 
-        <!-- Glyph Transform Tools -->
+        <!-- Glyph Transform & Clipboard Tools -->
         <div class="mt-3 flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex items-center gap-1">
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, -1, 0))} title="Shift left">
+          <div class="flex items-center gap-0.5">
+            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, -1, 0, gridCols, gridRows))} title="Shift left">
               <ArrowLeft class="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, -1))} title="Shift up">
+            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, -1, gridCols, gridRows))} title="Shift up">
               <ArrowUp class="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, 1))} title="Shift down">
+            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 0, 1, gridCols, gridRows))} title="Shift down">
               <ArrowDown class="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 1, 0))} title="Shift right">
+            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(shiftGlyph(activeRows, 1, 0, gridCols, gridRows))} title="Shift right">
               <ArrowRight class="h-3.5 w-3.5" />
             </Button>
           </div>
 
-          <div class="flex items-center gap-1">
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(flipGlyphH(activeRows))} title="Flip horizontal">
+          <div class="flex items-center gap-0.5">
+            <Button variant="ghost" size="sm" on:click={copyGlyph} title="Copy glyph">
+              <ClipboardCopy class="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="sm" on:click={pasteGlyph} disabled={!clipboardGlyph} title="Paste glyph">
+              <ClipboardPaste class="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(flipGlyphH(activeRows, gridCols))} title="Flip horizontal">
               <FlipHorizontal class="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(invertGlyph(activeRows))} title="Invert pixels">
+            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(invertGlyph(activeRows, gridCols))} title="Invert pixels">
               <span>Inv</span>
             </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows([0, 0, 0, 0, 0, 0, 0])} title="Clear glyph">
+            <Button variant="ghost" size="sm" on:click={() => updateActiveRows(emptyGlyph(gridRows))} title="Clear glyph">
               <Eraser class="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="sm" on:click={() => updateActiveRows([...CLASSIC_FONT[activeChar]])} title="Reset to Classic">
+            <Button variant="ghost" size="sm" on:click={resetActiveGlyph} title="Reset to Classic">
               <RotateCcw class="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -309,7 +520,7 @@
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2 flex items-center justify-between">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Alphabet (A–Z)</h2>
-          <span class="text-[11px] text-ink-faint">{changedLetters.length} differ in compare</span>
+          <span class="text-[11px] text-ink-faint">[ / ] to step</span>
         </div>
         <div class="grid grid-cols-7 gap-1.5">
           {#each LETTERS as ch}
@@ -340,7 +551,11 @@
             <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Snapshot Compare (A vs B)</h2>
           </div>
           <Badge tone={changedLetters.length > 0 ? 'warning' : 'success'}>
-            {changedLetters.length === 0 ? 'Identical' : `${changedLetters.length} glyphs differ`}
+            {!sameCompareDims
+              ? `${snapA.cols}×${snapA.rows} vs ${snapB.cols}×${snapB.rows}`
+              : changedLetters.length === 0
+                ? 'Identical'
+                : `${changedLetters.length} glyphs differ`}
           </Badge>
         </div>
 
@@ -349,7 +564,7 @@
           <div class="min-w-[160px] flex-1">
             <TextField
               label="Save current draft as snapshot"
-              placeholder="e.g. v2-serif"
+              placeholder="e.g. v2-calligraphy-16x16"
               variant="boxed"
               size="sm"
               bind:value={newSnapshotName}
@@ -364,7 +579,7 @@
         <!-- Saved Version Pills -->
         <div class="mb-3 flex flex-wrap gap-1.5">
           {#each snapshots as snap}
-            <div class="flex items-center gap-1 rounded-ui border border-line bg-canvas px-2 py-1 text-[11px]">
+            <div class="flex items-center gap-1.5 rounded-ui border border-line bg-canvas px-2 py-1 text-[11px]">
               <button
                 type="button"
                 on:click={() => loadSnapshot(snap)}
@@ -372,6 +587,7 @@
                 title="Load into editor"
               >
                 {snap.name}
+                <span class="text-[10px] text-ink-faint">({snap.cols || 5}×{snap.rows || 7})</span>
               </button>
               {#if !snap.builtIn}
                 <button
@@ -398,39 +614,62 @@
           <div class="rounded-ui border border-line bg-canvas p-3">
             <div class="mb-1.5 flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-ink-faint">
               <span>Diff '{activeChar}'</span>
-              <span>
-                <span class="text-success-text">+{activeDiff.added}</span>
-                /
-                <span class="text-danger-text">-{activeDiff.removed}</span>
-              </span>
+              {#if sameCompareDims}
+                <span>
+                  <span class="text-success-text">+{activeDiff.added}</span>
+                  /
+                  <span class="text-danger-text">-{activeDiff.removed}</span>
+                </span>
+              {/if}
             </div>
-            <div class="grid w-fit grid-cols-5 gap-1">
-              {#each activeDiff.grid as row}
-                {#each row as cell}
-                  <div
-                    class="h-4 w-4 rounded-[2px] {cell === 'same'
-                      ? 'bg-ink'
-                      : cell === 'added'
-                        ? 'bg-success'
-                        : cell === 'removed'
-                          ? 'bg-danger'
-                          : 'bg-surface'}"
-                  ></div>
+            {#if sameCompareDims}
+              <div
+                class="grid w-fit gap-0.5"
+                style="grid-template-columns: repeat({snapA.cols}, minmax(0, 1fr));"
+              >
+                {#each activeDiff.grid as row}
+                  {#each row as cell}
+                    <div
+                      class="rounded-[1px] {diffCellSizeClass(snapA.cols)} {cell === 'same'
+                        ? 'bg-ink'
+                        : cell === 'added'
+                          ? 'bg-success'
+                          : cell === 'removed'
+                            ? 'bg-danger'
+                            : 'bg-surface'}"
+                    ></div>
+                  {/each}
                 {/each}
-              {/each}
-            </div>
+              </div>
+            {:else}
+              <p class="max-w-[140px] text-[11px] leading-snug text-ink-faint">
+                Different grid sizes ({snapA.cols}×{snapA.rows} vs {snapB.cols}×{snapB.rows}). Compare visually on the right.
+              </p>
+            {/if}
           </div>
 
           <div class="space-y-2.5 rounded-ui border border-line bg-canvas p-3">
             <TextField label="Sample word preview" variant="boxed" size="sm" bind:value={previewText} />
             <div class="space-y-2 pt-1">
               <div>
-                <div class="mb-1 text-[10px] uppercase tracking-wider text-ink-faint">A: {nameA}</div>
-                <GlyphPreview text={previewText} font={fontA} pixelSize={3} />
+                <div class="mb-1 text-[10px] uppercase tracking-wider text-ink-faint">A: {snapA.name} ({snapA.cols}×{snapA.rows})</div>
+                <GlyphPreview
+                  text={previewText}
+                  font={snapA.font}
+                  cols={snapA.cols}
+                  rows={snapA.rows}
+                  pixelSize={snapA.rows <= 7 ? 3 : snapA.rows <= 12 ? 2 : 1.5}
+                />
               </div>
               <div class="border-t border-line pt-2">
-                <div class="mb-1 text-[10px] uppercase tracking-wider text-ink-faint">B: {nameB}</div>
-                <GlyphPreview text={previewText} font={fontB} pixelSize={3} />
+                <div class="mb-1 text-[10px] uppercase tracking-wider text-ink-faint">B: {snapB.name} ({snapB.cols}×{snapB.rows})</div>
+                <GlyphPreview
+                  text={previewText}
+                  font={snapB.font}
+                  cols={snapB.cols}
+                  rows={snapB.rows}
+                  pixelSize={snapB.rows <= 7 ? 3 : snapB.rows <= 12 ? 2 : 1.5}
+                />
               </div>
             </div>
           </div>
@@ -440,7 +679,9 @@
       <!-- Compact JSON Export -->
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Compact JSON Bitmap Map</h2>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">
+            Compact JSON Bitmap Map ({gridCols}×{gridRows})
+          </h2>
           <div class="w-40">
             <SegmentedControl options={formatOptions} bind:value={jsonFormat} label="JSON format" size="sm" full />
           </div>
