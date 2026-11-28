@@ -50,6 +50,20 @@
 
   const MODE_KEY = 'pixel-font-lab:mode';
   const SNAPSHOTS_KEY = 'pixel-font-lab:snapshots';
+  const DRAFT_KEY = 'pixel-font-lab:draft';
+
+  function loadInitialDraft() {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const preset = GRID_PRESETS.find((g) => g.cols === parsed?.cols && g.rows === parsed?.rows);
+      if (!preset || !parsed.font || typeof parsed.font !== 'object') return null;
+      return { cols: preset.cols, rows: preset.rows, font: cloneFont(parsed.font, preset.rows) };
+    } catch {
+      return null;
+    }
+  }
 
   function loadInitialMode() {
     try {
@@ -90,9 +104,18 @@
   }
 
   let snapshots = loadInitialSnapshots();
-  let gridCols = snapshots[1]?.cols || COLS;
-  let gridRows = snapshots[1]?.rows || ROWS;
-  let workingFont = cloneFont(snapshots[1]?.font || CLASSIC_FONT, gridRows);
+  const initialDraft = loadInitialDraft();
+  let gridCols = initialDraft?.cols || snapshots[1]?.cols || COLS;
+  let gridRows = initialDraft?.rows || snapshots[1]?.rows || ROWS;
+  let workingFont = initialDraft?.font || cloneFont(snapshots[1]?.font || CLASSIC_FONT, gridRows);
+  // Per-resolution copies so switching grids and back never resamples the original artwork
+  let fontsByGrid = {};
+  let draftSaveTimer = null;
+
+  // Keyboard focus position inside the pixel editor (roving tabindex)
+  let focusX = 0;
+  let focusY = 0;
+  let pixelGridEl;
   let activeCharsetId = 'upper';
   let activeChar = 'A';
   let previewText = 'Calligraphy 01!';
@@ -127,6 +150,9 @@
   $: activePresetId = GRID_PRESETS.find((p) => p.cols === gridCols && p.rows === gridRows)?.id || '5x7';
   $: activeCharset = CHARSET_GROUPS.find((g) => g.id === activeCharsetId) || CHARSET_GROUPS[0];
   $: activeRows = workingFont[activeChar] || emptyGlyph(gridRows);
+  $: scheduleDraftSave(workingFont, gridCols, gridRows);
+  $: if (focusX >= gridCols) focusX = gridCols - 1;
+  $: if (focusY >= gridRows) focusY = gridRows - 1;
 
   $: exportOutput =
     exportFormat === 'c'
@@ -142,11 +168,11 @@
     ...snapshots.map((s) => ({ value: s.id, label: `${s.name} (${s.cols || 5}×${s.rows || 7})` }))
   ];
 
-  function resolveSnapshot(id) {
+  function resolveSnapshot(id, allSnapshots, draftFont, draftCols, draftRows) {
     if (id === '__working__') {
-      return { name: 'Working Draft', cols: gridCols, rows: gridRows, font: workingFont };
+      return { name: 'Working Draft', cols: draftCols, rows: draftRows, font: draftFont };
     }
-    const found = snapshots.find((s) => s.id === id);
+    const found = allSnapshots.find((s) => s.id === id);
     if (found) {
       return {
         name: found.name,
@@ -158,8 +184,9 @@
     return { name: 'Classic', cols: COLS, rows: ROWS, font: CLASSIC_FONT };
   }
 
-  $: snapA = resolveSnapshot(compareAId);
-  $: snapB = resolveSnapshot(compareBId);
+  // Pass every dependency explicitly so Svelte recomputes the compare as you paint
+  $: snapA = resolveSnapshot(compareAId, snapshots, workingFont, gridCols, gridRows);
+  $: snapB = resolveSnapshot(compareBId, snapshots, workingFont, gridCols, gridRows);
   $: sameCompareDims = snapA.cols === snapB.cols && snapA.rows === snapB.rows;
   $: changedLetters = sameCompareDims ? getChangedLetters(snapA.font, snapB.font, snapA.rows) : ALL_CHARS;
   $: activeDiff = sameCompareDims
@@ -206,13 +233,37 @@
     workingFont = cloneFont(next.font, next.rows);
   }
 
+  function gridKey(cols, rows) {
+    return `${cols}x${rows}`;
+  }
+
   function switchGridPreset(preset) {
     if (preset.cols === gridCols && preset.rows === gridRows) return;
     pushHistory();
-    workingFont = resizeFont(workingFont, gridCols, gridRows, preset.cols, preset.rows);
+    const cached = fontsByGrid[gridKey(preset.cols, preset.rows)];
+    fontsByGrid = { ...fontsByGrid, [gridKey(gridCols, gridRows)]: cloneFont(workingFont, gridRows) };
+    if (cached) {
+      workingFont = cloneFont(cached, preset.rows);
+      toast({ title: `Back to your ${preset.label} version`, duration: 1600 });
+    } else {
+      const fromLabel = `${gridCols}×${gridRows}`;
+      workingFont = resizeFont(workingFont, gridCols, gridRows, preset.cols, preset.rows);
+      toast({ title: `Rescaled from ${fromLabel} to ${preset.label}`, description: `Your ${fromLabel} version is kept; switch back anytime.`, duration: 2400 });
+    }
     gridCols = preset.cols;
     gridRows = preset.rows;
-    toast({ title: `Grid scaled to ${preset.label} (${preset.tag})`, duration: 1600 });
+  }
+
+  function scheduleDraftSave(font, cols, rows) {
+    if (typeof window === 'undefined') return;
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ cols, rows, font }));
+      } catch {
+        // Ignore storage errors
+      }
+    }, 300);
   }
 
   function selectCharsetGroup(group) {
@@ -261,6 +312,31 @@
       ...workingFont,
       [activeChar]: paintBrush(workingFont[activeChar], x, y, paintValue, activeBrush, gridCols, gridRows)
     };
+  }
+
+  function togglePixel(x, y) {
+    pushHistory();
+    const value = !getPixel(activeRows, x, y, gridCols);
+    workingFont = {
+      ...workingFont,
+      [activeChar]: paintBrush(activeRows, x, y, value, activeBrush, gridCols, gridRows)
+    };
+  }
+
+  function handlePixelKeydown(event, x, y) {
+    const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (moves[event.key]) {
+      event.preventDefault();
+      event.stopPropagation();
+      const [dx, dy] = moves[event.key];
+      focusX = Math.min(gridCols - 1, Math.max(0, x + dx));
+      focusY = Math.min(gridRows - 1, Math.max(0, y + dy));
+      pixelGridEl?.querySelector(`[data-px="${focusX},${focusY}"]`)?.focus();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      togglePixel(x, y);
+    }
   }
 
   function stopPaint() {
@@ -315,10 +391,13 @@
     gridCols = snap.cols || COLS;
     gridRows = snap.rows || ROWS;
     workingFont = cloneFont(snap.font, gridRows);
+    fontsByGrid = {};
     toast({ title: `Loaded "${snap.name}" (${gridCols}×${gridRows})`, duration: 1600 });
   }
 
   function deleteSnapshot(id) {
+    const target = snapshots.find((s) => s.id === id);
+    if (target && !window.confirm(`Delete snapshot "${target.name}"? This cannot be undone.`)) return;
     const next = snapshots.filter((s) => s.id !== id);
     persistSnapshots(next);
     if (compareAId === id) compareAId = next[0]?.id || '__working__';
@@ -433,10 +512,11 @@
           <button
             type="button"
             on:click={() => (showOnionSkin = !showOnionSkin)}
-            class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider transition-colors duration-fast {showOnionSkin
+            class="inline-flex items-center gap-1 rounded-ui border px-2 py-0.5 text-[11px] font-medium uppercase tracking-wider transition-colors duration-fast {showOnionSkin
               ? 'border-ink bg-canvas text-ink'
               : 'border-line text-ink-faint hover:text-ink'}"
             title="Show Base (A) ghost overlay inside editor cells"
+            aria-pressed={showOnionSkin}
           >
             <Layers class="h-3 w-3" />
             <span>Onion A</span>
@@ -449,23 +529,25 @@
             <button
               type="button"
               on:click={() => switchGridPreset(preset)}
+              aria-pressed={activePresetId === preset.id}
               class="rounded-ui border px-1.5 py-1 text-center transition-colors duration-fast {activePresetId === preset.id
                 ? 'border-ink bg-canvas text-ink'
                 : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
             >
               <div class="text-[11px] font-semibold">{preset.label}</div>
-              <div class="text-[9px] text-ink-faint">{preset.tag}</div>
+              <div class="text-[11px] text-ink-faint">{preset.tag}</div>
             </button>
           {/each}
         </div>
 
         <!-- Calligraphic Brush / Nib Selector -->
         <div class="mb-3 flex flex-wrap items-center gap-1">
-          <span class="mr-1 text-[10px] uppercase tracking-wider text-ink-faint">Nib:</span>
+          <span class="mr-1 text-[11px] uppercase tracking-wider text-ink-faint">Nib:</span>
           {#each BRUSH_PRESETS as brush}
             <button
               type="button"
               on:click={() => (activeBrush = brush.id)}
+              aria-pressed={activeBrush === brush.id}
               class="rounded-ui border px-2 py-0.5 text-[11px] transition-colors duration-fast {activeBrush === brush.id
                 ? 'border-ink bg-canvas font-semibold text-ink'
                 : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
@@ -479,8 +561,9 @@
         <div
           class="mx-auto grid w-fit touch-none select-none gap-1 rounded-ui border border-line bg-canvas p-2.5"
           style="grid-template-columns: repeat({gridCols}, minmax(0, 1fr));"
-          role="grid"
-          aria-label="{gridCols} by {gridRows} pixel editor for character {activeChar}"
+          role="group"
+          aria-label="{gridCols} by {gridRows} pixel editor for character {activeChar}. Arrow keys move, Enter or Space toggles."
+          bind:this={pixelGridEl}
         >
           {#each Array(gridRows) as _, y}
             {#each Array(gridCols) as __, x}
@@ -488,14 +571,19 @@
               {@const onion = onionRows ? getPixel(onionRows, x, y, gridCols) : false}
               <button
                 type="button"
-                aria-label="Pixel {x},{y} {on ? 'on' : 'off'}"
+                aria-label="Pixel column {x + 1}, row {y + 1}"
+                aria-pressed={on}
+                data-px="{x},{y}"
+                tabindex={x === focusX && y === focusY ? 0 : -1}
                 on:pointerdown|preventDefault={() => startPaint(x, y)}
                 on:pointerenter={() => continuePaint(x, y)}
+                on:keydown={(e) => handlePixelKeydown(e, x, y)}
+                on:focus={() => { focusX = x; focusY = y; }}
                 class="relative flex items-center justify-center rounded-[2px] border transition-colors duration-fast {cellSizeClass(gridCols, gridRows)} {on
                   ? 'border-ink bg-ink'
                   : onion
                     ? 'border-warning/60 bg-surface hover:border-ink-soft'
-                    : 'border-line bg-surface hover:border-ink-soft'} {y === gridRows - 1 ? 'ring-1 ring-inset ring-line/60' : ''}"
+                    : 'border-line bg-surface hover:border-ink-soft'}"
               >
                 {#if !on && onion}
                   <span class="h-1.5 w-1.5 rounded-full bg-warning"></span>
@@ -553,6 +641,7 @@
               <button
                 type="button"
                 on:click={() => selectCharsetGroup(group)}
+                aria-pressed={activeCharsetId === group.id}
                 class="rounded-ui border px-2 py-0.5 text-[11px] font-semibold transition-colors duration-fast {activeCharsetId === group.id
                   ? 'border-ink bg-canvas text-ink'
                   : 'border-line text-ink-soft hover:border-ink-soft hover:text-ink'}"
@@ -561,7 +650,7 @@
               </button>
             {/each}
           </div>
-          <span class="text-[11px] text-ink-faint">[ / ]</span>
+          <span class="text-[11px] text-ink-faint" title="Previous / next glyph">[ ] prev / next</span>
         </div>
 
         <div class="grid grid-cols-7 gap-1.5">
@@ -585,6 +674,53 @@
 
     <!-- Right Column: Live Word Preview, Snapshot Compare, Pro Exports -->
     <section class="min-w-0 space-y-4">
+      <!-- Specimen: live preview of the working draft -->
+      <div class="rounded-ui border border-line bg-surface p-3.5">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-ink">Specimen</h2>
+          <span class="text-[11px] text-ink-faint">Working draft · {gridCols}×{gridRows}</span>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <div class="min-w-[160px] flex-1">
+            <TextField label="Sample text" variant="boxed" size="sm" bind:value={previewText} />
+          </div>
+          <button
+            type="button"
+            on:click={() => (proportionalPreview = !proportionalPreview)}
+            class="mb-0.5 rounded-ui border px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-fast {proportionalPreview
+              ? 'border-ink bg-canvas text-ink'
+              : 'border-line text-ink-faint hover:text-ink'}"
+            title="Toggle proportional advance width vs fixed monospace"
+            aria-pressed={proportionalPreview}
+          >
+            {proportionalPreview ? 'Proportional' : 'Monospace'}
+          </button>
+        </div>
+        <div class="mt-3 space-y-3 rounded-ui bg-canvas p-3">
+          <GlyphPreview
+            text={previewText}
+            font={workingFont}
+            cols={gridCols}
+            rows={gridRows}
+            proportional={proportionalPreview}
+            pixelSize={gridRows <= 7 ? 4 : gridRows <= 12 ? 3 : 2}
+            label="Working draft specimen"
+          />
+          <div class="border-t border-line pt-3">
+            <GlyphPreview
+              text={activeCharset.chars.join('')}
+              font={workingFont}
+              cols={gridCols}
+              rows={gridRows}
+              proportional={proportionalPreview}
+              pixelSize={gridRows <= 7 ? 2 : gridRows <= 12 ? 1.5 : 1}
+              label="{activeCharset.label} charset"
+              breakAnywhere
+            />
+          </div>
+        </div>
+      </div>
+
       <!-- Effortless Snapshot Compare -->
       <div class="rounded-ui border border-line bg-surface p-3.5">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -629,7 +765,7 @@
                 title="Load into editor"
               >
                 {snap.name}
-                <span class="text-[10px] text-ink-faint">({snap.cols || 5}×{snap.rows || 7})</span>
+                <span class="text-[11px] text-ink-faint">({snap.cols || 5}×{snap.rows || 7})</span>
               </button>
               {#if !snap.builtIn}
                 <button
@@ -654,7 +790,7 @@
         <!-- Diff Output: Pixel Overlay + Side-by-Side Word Preview -->
         <div class="grid grid-cols-1 gap-3 md:grid-cols-[auto_1fr]">
           <div class="rounded-ui border border-line bg-canvas p-3">
-            <div class="mb-1.5 flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-ink-faint">
+            <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-ink-faint">
               <span>Diff '{activeChar}'</span>
               {#if sameCompareDims}
                 <span>
@@ -691,24 +827,10 @@
           </div>
 
           <div class="space-y-2.5 rounded-ui border border-line bg-canvas p-3">
-            <div class="flex flex-wrap items-end gap-2">
-              <div class="min-w-[160px] flex-1">
-                <TextField label="Sample text preview" variant="boxed" size="sm" bind:value={previewText} />
-              </div>
-              <button
-                type="button"
-                on:click={() => (proportionalPreview = !proportionalPreview)}
-                class="mb-0.5 rounded-ui border px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-fast {proportionalPreview
-                  ? 'border-ink bg-surface text-ink'
-                  : 'border-line text-ink-faint hover:text-ink'}"
-                title="Toggle proportional advance width vs fixed monospace"
-              >
-                {proportionalPreview ? 'Proportional' : 'Monospace'}
-              </button>
-            </div>
-            <div class="space-y-2 pt-1">
+
+            <div class="space-y-2">
               <div>
-                <div class="mb-1 text-[10px] uppercase tracking-wider text-ink-faint">A: {snapA.name} ({snapA.cols}×{snapA.rows})</div>
+                <div class="mb-1 text-[11px] uppercase tracking-wider text-ink-faint">A: {snapA.name} ({snapA.cols}×{snapA.rows})</div>
                 <GlyphPreview
                   text={previewText}
                   font={snapA.font}
@@ -719,7 +841,7 @@
                 />
               </div>
               <div class="border-t border-line pt-2">
-                <div class="mb-1 text-[10px] uppercase tracking-wider text-ink-faint">B: {snapB.name} ({snapB.cols}×{snapB.rows})</div>
+                <div class="mb-1 text-[11px] uppercase tracking-wider text-ink-faint">B: {snapB.name} ({snapB.cols}×{snapB.rows})</div>
                 <GlyphPreview
                   text={previewText}
                   font={snapB.font}

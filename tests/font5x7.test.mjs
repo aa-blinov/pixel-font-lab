@@ -119,6 +119,12 @@ const hexCyr = JSON.parse(exportCompactJson(CLASSIC_FONT, 'hex'));
 assert.equal(hexCyr['А'].length, 7);
 assert.equal(hexCyr['я'].length, 7);
 
+// Cyrillic glyph consistency
+assert.notDeepEqual(CLASSIC_FONT['Й'], CLASSIC_FONT['й']);
+assert.deepEqual(CLASSIC_FONT['у'], CLASSIC_FONT.y);
+assert.deepEqual(CLASSIC_FONT['р'], CLASSIC_FONT.p);
+assert.notDeepEqual(CLASSIC_FONT['б'], CLASSIC_FONT['6']);
+
 const svg = exportSvgSheet(CLASSIC_FONT, 5, 7, true);
 assert.ok(svg.startsWith('<svg '));
 assert.ok(svg.includes('data-advance='));

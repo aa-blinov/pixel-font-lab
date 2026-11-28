@@ -7,11 +7,11 @@ Web application (static SPA built with Svelte, Vite, and Tailwind CSS, hosted on
 
 ## Users
 
-Calligraphers, pixel artists, embedded display tinkerers, and hardware UI builders designing compact 5x7 uppercase bitmap fonts.
+Calligraphers, pixel artists, embedded display tinkerers, and hardware UI builders designing compact bitmap fonts (5x7 up to 16x16) with Latin and Cyrillic coverage.
 
 ## Product Purpose
 
-Let creators paint custom 5x7 pixel glyphs for `A-Z`, save named versions, effortlessly compare any two saved states pixel-by-pixel and in live word previews, and export compact JSON bitmap maps.
+Let creators paint custom pixel glyphs for `A-Z`, `a-z`, Cyrillic `А-Я`/`а-я`, digits and symbols (142 glyphs), save named versions, effortlessly compare any two saved states pixel-by-pixel and in live word previews, and export compact JSON bitmap maps.
 
 ## Positioning
 
@@ -19,14 +19,14 @@ A focused, zero-backend creative utility for 5x7 bitmap typography that makes it
 
 ## Operating Context
 
-Runs completely client-side in desktop and mobile browsers, persisting named snapshots in `localStorage` under `pixel-font-lab:snapshots`.
+Runs completely client-side in desktop and mobile browsers, persisting named snapshots (`pixel-font-lab:snapshots`) and the working draft (`pixel-font-lab:draft`) in `localStorage`.
 
 ## Capabilities and Constraints
 
-- Supports uppercase `A-Z` on a fixed 5x7 bitmask grid (7 rows of 5-bit integers).
+- Supports 142 glyphs (Latin, Cyrillic, digits, symbols) on `5x7`, `8x12`, `12x16`, and `16x16` bitmask grids; each grid keeps its own copy of the font.
 - Provides per-glyph transforms (`Shift`, `Flip H`, `Invert`, `Clear`, `Reset`).
 - Compares any two states (`Working Draft (live)` or saved snapshots) with pixel-level `+added` / `-removed` diffing and side-by-side live text preview.
-- Exports compact JSON in `Hex`, `Int`, or `Bin` formats.
+- Exports compact JSON (`Hex`, `Int`, `Bin`), C header, BDF, and SVG sprite sheets.
 - Does not require accounts, servers, or external fonts.
 
 ## Brand Commitments
