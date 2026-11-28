@@ -3,6 +3,8 @@ import {
   ALL_CHARS,
   LETTERS,
   LOWERCASE,
+  CYR_UPPER,
+  CYR_LOWER,
   DIGITS,
   SYMBOLS,
   CLASSIC_FONT,
@@ -28,9 +30,11 @@ import {
 // 1. Full charset completeness
 assert.equal(LETTERS.length, 26);
 assert.equal(LOWERCASE.length, 26);
+assert.equal(CYR_UPPER.length, 33);
+assert.equal(CYR_LOWER.length, 33);
 assert.equal(DIGITS.length, 10);
 assert.equal(SYMBOLS.length, 14);
-assert.equal(ALL_CHARS.length, 76);
+assert.equal(ALL_CHARS.length, 142);
 assert.equal(GRID_PRESETS.length, 4);
 assert.equal(BRUSH_PRESETS.length, 5);
 for (const ch of ALL_CHARS) {
@@ -104,12 +108,16 @@ assert.equal(hex16Json.A.length, 16);
 assert.equal(hex16Json.A[0].length, 6);
 
 const cHeader = exportCHeader(CLASSIC_FONT, 5, 7);
-assert.ok(cHeader.includes('static const uint8_t PIXEL_FONT_LAB_GLYPHS[76][7]'));
+assert.ok(cHeader.includes('static const uint8_t PIXEL_FONT_LAB_GLYPHS[142][7]'));
 
 const bdf = exportBdf(CLASSIC_FONT, 5, 7, 'PixelFontLab', true);
 assert.ok(bdf.startsWith('STARTFONT 2.1'));
-assert.ok(bdf.includes('CHARS 76'));
+assert.ok(bdf.includes('CHARS 142'));
 assert.ok(bdf.endsWith('ENDFONT'));
+
+const hexCyr = JSON.parse(exportCompactJson(CLASSIC_FONT, 'hex'));
+assert.equal(hexCyr['А'].length, 7);
+assert.equal(hexCyr['я'].length, 7);
 
 const svg = exportSvgSheet(CLASSIC_FONT, 5, 7, true);
 assert.ok(svg.startsWith('<svg '));

@@ -545,10 +545,10 @@
         </div>
       </div>
 
-      <!-- Full Charset Picker (A-Z, a-z, 0-9, Symbols) -->
+      <!-- Full Charset Picker (A-Z, a-z, А-Я, а-я, 0-9, Symbols) -->
       <div class="rounded-ui border border-line bg-surface p-3.5">
-        <div class="mb-2 flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1">
             {#each CHARSET_GROUPS as group}
               <button
                 type="button"

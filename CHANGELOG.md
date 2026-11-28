@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Full Russian Cyrillic charset (`А-Я`, `а-я`, including `Ё`/`ё`, 66 glyphs) with built-in 5x7 bitmaps and `А–Я` / `а–я` picker tabs; total coverage is now 142 glyphs across JSON, C header, BDF, and SVG exports.
+
+### Fixed
+
+- C header glyph comments now show Unicode code points (`U+0410`) instead of mislabeled "ASCII" codes.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
